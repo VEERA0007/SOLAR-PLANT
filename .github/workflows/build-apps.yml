@@ -1,0 +1,53 @@
+name: Build Apps
+
+on:
+  push:
+    branches: [ main, master, 'ci/**' ]
+  workflow_dispatch:
+
+jobs:
+  build-android-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+      - name: Initialize missing platform folders if needed
+        run: flutter create --platforms=android,web --project-name solar_planner_gensolar .
+      # Flutter 3.24.5 generates compileSdk 34 / AGP 8.1.0, but the plugins need compileSdk 35.
+      - name: Raise Android build versions
+        working-directory: android
+        run: |
+          sed -i -E 's/compileSdk(Version)?([ =]+)flutter\.compileSdkVersion/compileSdk = 35/' app/build.gradle
+          sed -i -E 's/(id "com\.android\.application" version )"[^"]+"/\1"8.6.0"/' settings.gradle
+          sed -i -E 's/(id "org\.jetbrains\.kotlin\.android" version )"[^"]+"/\1"1.9.24"/' settings.gradle
+          sed -i -E 's/gradle-[0-9.]+-(all|bin)\.zip/gradle-8.7-all.zip/' gradle/wrapper/gradle-wrapper.properties
+          # Fail here with a clear message if a replacement did not apply
+          grep -F 'compileSdk = 35' app/build.gradle
+          grep -F '"8.6.0"' settings.gradle
+          grep -F '"1.9.24"' settings.gradle
+          grep -F 'gradle-8.7-all.zip' gradle/wrapper/gradle-wrapper.properties
+      - name: Install packages & analyze
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+      - name: Build Android Release APK
+        run: flutter build apk --release
+      - name: Build Flutter Web
+        run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gensolar-flutter-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gensolar-flutter-web
+          path: build/web
+          if-no-files-found: error

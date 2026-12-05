@@ -27,6 +27,11 @@ dependencies:
   sensors_plus: ^6.0.1
   url_launcher: ^6.3.0
 
+# geolocator_android 4.6.2 does not build on Flutter 3.24.5 (the CI version).
+# Remove this pin after upgrading Flutter.
+dependency_overrides:
+  geolocator_android: 4.6.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

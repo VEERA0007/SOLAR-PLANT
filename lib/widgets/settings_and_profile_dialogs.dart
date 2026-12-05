@@ -437,7 +437,7 @@ class CustomerProfileDialog extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  _ReadOnlyBanner('Profile records are read-only and verified by Gen Solar EPC.'),
+                  const _ReadOnlyBanner('Profile records are read-only and verified by Gen Solar EPC.'),
                   const SizedBox(height: 12),
                   _ProfileSection('Synchronized Inverter & Plant Specs', [
                     _KvTile('Inverter Model & Specification', syncedModelSpec, highlight: plant != null),
@@ -516,7 +516,7 @@ class EmployeeProfileDialog extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  _ReadOnlyBanner('Employee HR profile and reporting hierarchy are read-only.'),
+                  const _ReadOnlyBanner('Employee HR profile and reporting hierarchy are read-only.'),
                   const SizedBox(height: 12),
                   _ProfileSection('Official Employee Details', [
                     _KvTile('Employee ID', e.employeeId),

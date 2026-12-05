@@ -123,7 +123,7 @@ class _RooftopMapWidgetState extends State<RooftopMapWidget> {
 
     // Sun shadow cast direction vector based on solar hour
     final hourAngle = (_sunHour - 12.0) * 15.0 * pi / 180.0;
-    final shadowNorthFactor = 0.65; // Northern hemisphere sun is south, shadow casts north
+    const shadowNorthFactor = 0.65; // Northern hemisphere sun is south, shadow casts north
     final shadowEastFactor = -sin(hourAngle) * 1.4;
 
     final panelPolygons = <Polygon>[];
