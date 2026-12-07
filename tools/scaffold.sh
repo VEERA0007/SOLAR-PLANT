@@ -51,6 +51,40 @@ for f in ('android/app/build.gradle.kts', 'android/app/build.gradle'):
         open(f, 'w', encoding='utf-8').write(g2)
         print('minSdk raised to at least 24 in', f)
 
+# ---- Android lint crashes inside some plugins (image_picker_android) with a tool error unrelated to this app;
+# ---- switch the release lint tasks off so the APK can build ----
+for f, kind in (('android/build.gradle.kts', 'kts'), ('android/build.gradle', 'groovy')):
+    if not os.path.exists(f):
+        continue
+    g = open(f, encoding='utf-8').read()
+    if 'lintVital' in g:
+        break
+    if kind == 'kts':
+        g += """
+
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital") || name.startsWith("lintAnalyze") || name.startsWith("lintReport")) {
+            enabled = false
+        }
+    }
+}
+"""
+    else:
+        g += """
+
+subprojects {
+    tasks.configureEach { t ->
+        if (t.name.startsWith('lintVital') || t.name.startsWith('lintAnalyze') || t.name.startsWith('lintReport')) {
+            t.enabled = false
+        }
+    }
+}
+"""
+    open(f, 'w', encoding='utf-8').write(g)
+    print('release lint switched off in', f)
+    break
+
 # ---- signing: one fixed key for every build so updates install over old versions ----
 kts = 'android/app/build.gradle.kts'
 groovy = 'android/app/build.gradle'
