@@ -1,44 +1,43 @@
-name: solar_planner_gensolar
-description: Gen Solar Planner & Calculator — Multi-platform Flutter application (Android, iOS, Web, Windows, macOS, Linux) with Customer & Employee roles, Live Inverter Sync, O&M Alerts, Rooftop Solar Mapping, and Unified 10-Page PDF & Word Quotation Engine.
-publish_to: 'none'
-version: 2.0.0+1
+name: solar_plant
+description: Gen Solar - Solar Plant app (customer inverter dashboard, employee workspace, estimator, quotations).
+publish_to: none
+version: 0.1.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
-  http: ^1.2.2
-  shared_preferences: ^2.3.2
-  intl: ^0.19.0
-  geolocator: ^13.0.1
-  image_picker: ^1.1.2
-  permission_handler: ^11.3.1
-  pdf: ^3.11.1
-  printing: ^5.13.3
-  archive: ^3.6.1
-  path_provider: ^2.1.4
-  share_plus: ^10.0.2
-  fl_chart: ^0.69.0
+  shared_preferences: ^2.2.3
+  http: ^1.2.1
+  pdf: ^3.11.0
+  printing: ^5.12.0
+  url_launcher: ^6.3.0
+  package_info_plus: ^8.0.0
+  geolocator: ^14.0.0
+  sensors_plus: ^6.1.1
+  path_provider: ^2.1.3
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
-  sensors_plus: ^6.0.1
-  url_launcher: ^6.3.0
-
-# geolocator_android 4.6.2 does not build on Flutter 3.24.5 (the CI version).
-# Remove this pin after upgrading Flutter.
-dependency_overrides:
-  geolocator_android: 4.6.1
+  share_plus: ^10.1.0
+  open_filex: ^4.5.0
+  image_picker: ^1.1.2
+  permission_handler: ^11.3.1
+  archive: ^3.6.1
+  intl: ^0.19.0
+  flutter_secure_storage: ^9.2.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
 
 flutter:
   uses-material-design: true
   assets:
+    - data/tariffs.json
+    - assets/scene/day.jpg
+    - assets/scene/dusk.jpg
+    - assets/scene/night.jpg
     - assets/images/gensolar-lh-header.png
     - assets/images/gensolar-lh-footer.png
