@@ -16,13 +16,12 @@ const _muted = PdfColor.fromInt(0xFF64748B);
 const _light = PdfColor.fromInt(0xFFF8FAFC);
 const _border = PdfColor.fromInt(0xFFCBD5E1);
 
-/// Builds the 10-page quotation on the Gensolar letterhead. [header] and [footer] are the letterhead
+/// Builds the quotation (10 sections, one per page, more pages if a section is long) on the Gensolar letterhead. [header] and [footer] are the letterhead
 /// images; the same page flow is used by every place that creates a quotation.
 Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, required Uint8List footer}) async {
   final p = q.i;
   final headerImg = pw.MemoryImage(header);
   final footerImg = pw.MemoryImage(footer);
-  const pages = 10;
 
   final doc = pw.Document(title: '${cleanText(q.title)} - Gensolar quotation', author: 'Gensolar');
 
@@ -69,44 +68,19 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
           ),
       ]);
 
-  pw.Page letterPage(int no, String tag, pw.Widget body) => pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: pw.EdgeInsets.zero,
-        build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-          pw.Image(headerImg, fit: pw.BoxFit.fitWidth),
-          pw.Expanded(
-            child: pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 28, vertical: 8),
-              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-                // plant title | place | mobile on every page
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: const pw.BoxDecoration(color: _light, borderRadius: pw.BorderRadius.all(pw.Radius.circular(4))),
-                  child: pw.Text(cleanText(q.headline), maxLines: 2, style: pw.TextStyle(fontSize: 8.6, fontWeight: pw.FontWeight.bold, color: _navy)),
-                ),
-                pw.SizedBox(height: 5),
-                pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                  pw.Text(cleanText(tag.toUpperCase()), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _green)),
-                  pw.Text(cleanText('Ref: ${p.quoteNumber}  |  Page $no of $pages'), style: const pw.TextStyle(fontSize: 8, color: _muted)),
-                ]),
-                pw.SizedBox(height: 4),
-                pw.Divider(color: _border, height: 1),
-                pw.SizedBox(height: 8),
-                pw.Expanded(child: body),
-              ]),
-            ),
-          ),
-          pw.Image(footerImg, fit: pw.BoxFit.fitWidth),
-        ]),
-      );
+  // Each section starts on a new page and flows onto extra pages if it is long, so nothing is cut off.
+  final body = <pw.Widget>[];
+  void section(String tag, List<pw.Widget> children) {
+    if (body.isNotEmpty) body.add(pw.NewPage());
+    body.add(pw.Text(cleanText(tag.toUpperCase()), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _green)));
+    body.add(pw.SizedBox(height: 8));
+    body.addAll(children);
+  }
 
   final kwTxt = trimNum(q.capacityKwp);
 
   // ---------- 1. cover ----------
-  doc.addPage(letterPage(
-    1,
-    'Techno-commercial solar proposal',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Techno-commercial solar proposal', [
       pw.SizedBox(height: 10),
       pw.Container(
         padding: const pw.EdgeInsets.all(16),
@@ -181,16 +155,12 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
             ),
           ),
       ]),
-      pw.Spacer(),
+      pw.SizedBox(height: 14),
       t('Submitted by: $kCompanyName - rooftop solar EPC', size: 8.5, weight: pw.FontWeight.bold, color: _navy),
-    ]),
-  ));
+  ]);
 
   // ---------- 2. about ----------
-  doc.addPage(letterPage(
-    2,
-    'Company profile',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Company profile', [
       heading('ABOUT GENSOLAR'),
       pw.SizedBox(height: 10),
       t(
@@ -216,14 +186,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         size: 9.5,
         height: 2.5,
       ),
-    ]),
-  ));
+  ]);
 
   // ---------- 3. roadmap + price ----------
-  doc.addPage(letterPage(
-    3,
-    'Execution roadmap and price schedule',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Execution roadmap and price schedule', [
       heading('MISSION AND VISION'),
       pw.SizedBox(height: 6),
       t('Mission: to speed up clean-energy adoption with reliable engineering, transparent pricing and 25-year performance peace of mind.\nVision: clean, affordable, self-reliant rooftop solar for every home and business.', size: 9, height: 2.2),
@@ -255,14 +221,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         ],
         widths: {0: const pw.FlexColumnWidth(4), 1: const pw.FlexColumnWidth(1.4), 2: const pw.FlexColumnWidth(1.4), 3: const pw.FlexColumnWidth(1.8)},
       ),
-    ]),
-  ));
+  ]);
 
   // ---------- 4. terms + annexure A ----------
-  doc.addPage(letterPage(
-    4,
-    'Commercial terms and Annexure A',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Commercial terms and Annexure A', [
       heading('COMMERCIAL TERMS AND VALIDITY'),
       pw.SizedBox(height: 6),
       bullets([
@@ -299,14 +261,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
           kv('Customer average monthly use', '${groupIndian(p.monthlyUnits)} kWh at Rs. ${trimNum(p.tariff)} per unit'),
         ]),
       ),
-    ]),
-  ));
+  ]);
 
   // ---------- 5. annexure B and C ----------
-  doc.addPage(letterPage(
-    5,
-    'Annexures B and C - standards and safety',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Annexures B and C - standards and safety', [
       heading('ANNEXURE B - GRID INTERCONNECTION AND NET-METERING'),
       pw.SizedBox(height: 8),
       t(
@@ -328,14 +286,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         ['Lightning protection', 'Copper spike / ESE arrestor with independent pit', 'IEC 62305'],
         ['Roof waterproofing', 'Chemical anchoring with waterproof sealant', 'Zero-leak EPC'],
       ]),
-    ]),
-  ));
+  ]);
 
   // ---------- 6. payments + timeline ----------
-  doc.addPage(letterPage(
-    6,
-    'Payment schedule and project timeline',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Payment schedule and project timeline', [
       heading('PAYMENT MILESTONES'),
       pw.SizedBox(height: 8),
       table(['Stage', 'Milestone description', '% share', 'Amount (INR)'], [
@@ -351,14 +305,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         ['Day 13 - 17', 'DISCOM inspection, bi-directional meter installation and sync', 'Gensolar liaison'],
         ['Day 18 - 21', 'App onboarding, commissioning report and subsidy claim', 'Gensolar and customer'],
       ], head: _green),
-    ]),
-  ));
+  ]);
 
   // ---------- 7. BOM ----------
-  doc.addPage(letterPage(
-    7,
-    'Bill of materials (14 items)',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Bill of materials (14 items)', [
       heading('BILL OF MATERIALS - ${q.title.toUpperCase()}'),
       pw.SizedBox(height: 6),
       table(
@@ -373,8 +323,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
           4: const pw.FixedColumnWidth(48),
         },
       ),
-    ]),
-  ));
+  ]);
 
   // ---------- 8. generation: month-wise, then year-wise below ----------
   final maxM = q.monthly.fold<double>(100, (m, e) => math.max(m, math.max(e.solarKwh, e.usageKwh)));
@@ -390,10 +339,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         t('Electricity usage', size: 7.5, color: _muted),
       ]);
 
-  doc.addPage(letterPage(
-    8,
-    'Energy generation forecast - month-wise and year-wise',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Energy generation forecast - month-wise and year-wise', [
       heading('MONTH-WISE SOLAR GENERATION AND USAGE (kWh)'),
       pw.SizedBox(height: 6),
       pw.Container(
@@ -468,14 +414,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         color: _muted,
         height: 1.8,
       ),
-    ]),
-  ));
+  ]);
 
   // ---------- 9. scope ----------
-  doc.addPage(letterPage(
-    9,
-    'Turnkey scope of work',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Turnkey scope of work', [
       heading('GENSOLAR EPC SCOPE OF WORK'),
       pw.SizedBox(height: 8),
       bullets([
@@ -494,14 +436,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         'Provide KYC documents (electricity bill / USC number, Aadhaar, cancelled cheque) for the DISCOM and subsidy portal.',
         'Keep Wi-Fi internet available near the inverter for continuous cloud monitoring.',
       ]),
-    ]),
-  ));
+  ]);
 
   // ---------- 10. warranty + acceptance ----------
-  doc.addPage(letterPage(
-    10,
-    'Warranties, terms and acceptance',
-    pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+  section('Warranties, terms and acceptance', [
       heading('WARRANTY COVERAGE'),
       pw.SizedBox(height: 8),
       table(['Equipment / service', 'Warranty duration', 'Coverage terms'], [
@@ -518,7 +456,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         size: 9,
         height: 2.2,
       ),
-      pw.Spacer(),
+      pw.SizedBox(height: 26),
       pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
         pw.Container(
           width: 215,
@@ -546,8 +484,52 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         ),
       ]),
       pw.SizedBox(height: 8),
+  ]);
+
+  final pageW = PdfPageFormat.a4.width;
+  final hs = _pngSize(header) ?? (2067, 170);
+  final fs = _pngSize(footer) ?? (2067, 371);
+  final headerH = pageW * hs.$2 / hs.$1;
+  final footerH = pageW * fs.$2 / fs.$1;
+
+  doc.addPage(pw.MultiPage(
+    pageTheme: pw.PageTheme(
+      pageFormat: PdfPageFormat.a4,
+      margin: pw.EdgeInsets.fromLTRB(28, headerH + 6, 28, footerH + 10),
+      // letterhead images sit at the true top and bottom edge of every page
+      buildBackground: (ctx) => pw.FullPage(
+        ignoreMargins: true,
+        child: pw.Stack(children: [
+          pw.Positioned(top: 0, left: 0, right: 0, child: pw.Image(headerImg, fit: pw.BoxFit.fitWidth)),
+          pw.Positioned(bottom: 0, left: 0, right: 0, child: pw.Image(footerImg, fit: pw.BoxFit.fitWidth)),
+        ]),
+      ),
+    ),
+    // plant title | place | mobile and the reference on every page
+    header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: const pw.BoxDecoration(color: _light, borderRadius: pw.BorderRadius.all(pw.Radius.circular(4))),
+        child: pw.Text(cleanText(q.headline), maxLines: 2, style: pw.TextStyle(fontSize: 8.6, fontWeight: pw.FontWeight.bold, color: _navy)),
+      ),
+      pw.SizedBox(height: 4),
+      pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
+        pw.Text(cleanText('Ref: ${p.quoteNumber}  |  Page ${ctx.pageNumber} of ${ctx.pagesCount}'), style: const pw.TextStyle(fontSize: 8, color: _muted)),
+      ]),
+      pw.SizedBox(height: 3),
+      pw.Divider(color: _border, height: 1),
+      pw.SizedBox(height: 8),
     ]),
+    build: (ctx) => body,
   ));
 
   return doc.save();
+}
+
+/// Reads the width and height of a PNG without decoding it (null for other formats).
+(int, int)? _pngSize(Uint8List b) {
+  if (b.length < 24 || b[0] != 0x89 || b[1] != 0x50 || b[2] != 0x4E || b[3] != 0x47) return null;
+  int u32(int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+  final w = u32(16), h = u32(20);
+  return (w > 0 && h > 0) ? (w, h) : null;
 }

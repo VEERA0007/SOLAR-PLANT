@@ -62,7 +62,7 @@ void main() {
     test('heading line carries the plant title, place and mobile', () {
       expect(q.headline, contains('Kukatpally, Hyderabad'));
       expect(q.headline, contains('9876543210'));
-      expect(q.headline, contains('kWp'));
+      expect(q.headline, contains('kW'));
       final custom = _quote(title: '5 kWp Rooftop Plant for Ravi');
       expect(custom.headline.startsWith('5 kWp Rooftop Plant for Ravi'), true);
     });

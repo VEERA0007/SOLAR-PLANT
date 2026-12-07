@@ -441,8 +441,8 @@ void main() {
     await t.tap(find.byIcon(Icons.settings_outlined).first);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    final lang = t.getTopLeft(find.text('Language').first).dy;
-    final size = t.getTopLeft(find.textContaining('Text Size').first).dy;
+    final lang = t.getTopLeft(find.text('Select Language').first).dy;
+    final size = t.getTopLeft(find.textContaining('Text & Screen Size').first).dy;
     expect(size, greaterThan(lang));
     await _shot(t, 'settings-display');
     await t.tap(find.text('Tariffs & Grid'));
@@ -566,7 +566,7 @@ void main() {
     t.view.physicalSize = const Size(412, 915);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(MaterialApp(home: LoginPage(state: s)));
+    await t.pumpWidget(RepaintBoundary(key: shotKey, child: MaterialApp(home: LoginPage(state: s))));
     await t.pump();
     expect(find.text('Customer'), findsWidgets);
     expect(find.text('Employee'), findsWidgets);

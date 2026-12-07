@@ -54,14 +54,15 @@ jobs:
         if: always() && github.event_name != 'pull_request'
         run: |
           [ -d screenshots ] || exit 0
-          rm -rf /tmp/shots && mkdir /tmp/shots && cp screenshots/*.png screenshots/*.pdf /tmp/shots/ 2>/dev/null || true
+          # a fresh temporary repository, so only the pictures and quotation files are pushed
+          rm -rf /tmp/shots && mkdir /tmp/shots
+          cp screenshots/*.png screenshots/*.pdf /tmp/shots/ 2>/dev/null || true
           cp quote_samples/quotation.docx /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots
+          git init -q -b ci-screenshots
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan ci-screenshots
-          git rm -rf . >/dev/null 2>&1 || true
-          cp /tmp/shots/* . 2>/dev/null || true
           git add -A . && git commit -qm "layout screenshots for ${GITHUB_SHA}" || exit 0
-          git push -f origin ci-screenshots
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
 
   android:
     name: Android APK
