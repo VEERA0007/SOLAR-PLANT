@@ -268,7 +268,7 @@ class Quotation {
       annualGen: annualGen,
       annualSavings: r.year1Saving,
       payback: r.paybackYears ?? (net > 0 && r.year1Saving > 0 ? net / r.year1Saving : null),
-      bom: buildBom(kw, i.panelCount, i.panelWp, i.moduleStandard, i.phaseType),
+      bom: buildQuoteBom(kw, i.panelCount, i.panelWp, i.moduleStandard, i.phaseType),
       monthly: monthly,
       yearly: yearly,
       stages: stages,
@@ -291,7 +291,7 @@ class Quotation {
 }
 
 /// The 14-item standard bill of materials.
-List<QuoteBomItem> buildBom(double kw, int panels, int panelWp, String standard, String phase) {
+List<QuoteBomItem> buildQuoteBom(double kw, int panels, int panelWp, String standard, String phase) {
   final k = kwText(kw);
   return [
     QuoteBomItem(1, 'Solar PV Modules (${standard.toUpperCase()})', '${panelWp}Wp Mono PERC / N-Type TOPCon Bifacial Half-Cut, ALMM listed', 'Premier / Waaree', '$panels Nos'),

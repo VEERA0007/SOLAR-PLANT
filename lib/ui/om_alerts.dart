@@ -4,6 +4,7 @@ import '../core/fleet.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 Color _levelColor(AlertLevel l) => l == AlertLevel.critical ? C.red : (l == AlertLevel.warning ? C.amber : C.sky);
 IconData _levelIcon(AlertLevel l) => l == AlertLevel.critical ? Icons.error_outline : (l == AlertLevel.warning ? Icons.warning_amber_rounded : Icons.info_outline);

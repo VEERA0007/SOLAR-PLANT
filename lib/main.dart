@@ -128,7 +128,7 @@ class _ShellState extends State<Shell> {
     3: Icons.electric_bolt_outlined,
     4: Icons.build_outlined,
   };
-  static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inverter', 4: 'service'};
+  static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
 
   AppState get state => widget.state;
 
