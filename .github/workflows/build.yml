@@ -32,12 +32,14 @@ jobs:
         run: flutter test
       - name: Render the sample quotation (PDF and Word) to pictures
         if: always()
+        timeout-minutes: 15
         run: |
           [ -f quote_samples/quotation.pdf ] || exit 0
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation > /dev/null
+          export DEBIAN_FRONTEND=noninteractive
+          timeout 300 sudo apt-get update -qq || true
+          timeout 420 sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation > /dev/null || true
           mkdir -p screenshots quote_render
-          soffice --headless --convert-to pdf --outdir quote_render quote_samples/quotation.docx > /dev/null 2>&1 || true
+          timeout 180 soffice --headless --convert-to pdf --outdir quote_render quote_samples/quotation.docx > /dev/null 2>&1 || true
           pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
           [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
           cp quote_samples/quotation.pdf screenshots/ || true
