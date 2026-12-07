@@ -72,9 +72,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
   final body = <pw.Widget>[];
   void section(String tag, List<pw.Widget> children) {
     if (body.isNotEmpty) body.add(pw.NewPage());
-    body.add(pw.Text(cleanText(tag.toUpperCase()), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _green)));
+    pw.Widget pad(pw.Widget w) => pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: 28), child: w);
+    body.add(pad(pw.Text(cleanText(tag.toUpperCase()), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _green))));
     body.add(pw.SizedBox(height: 8));
-    body.addAll(children);
+    body.addAll(children.map(pad));
   }
 
   final kwTxt = trimNum(q.capacityKwp);
@@ -486,50 +487,37 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
       pw.SizedBox(height: 8),
   ]);
 
-  final pageW = PdfPageFormat.a4.width;
-  final hs = _pngSize(header) ?? (2067, 170);
-  final fs = _pngSize(footer) ?? (2067, 371);
-  final headerH = pageW * hs.$2 / hs.$1;
-  final footerH = pageW * fs.$2 / fs.$1;
-
   doc.addPage(pw.MultiPage(
-    pageTheme: pw.PageTheme(
-      pageFormat: PdfPageFormat.a4,
-      margin: pw.EdgeInsets.fromLTRB(28, headerH + 6, 28, footerH + 10),
-      // letterhead images sit at the true top and bottom edge of every page
-      buildBackground: (ctx) => pw.FullPage(
-        ignoreMargins: true,
-        child: pw.Stack(children: [
-          pw.Positioned(top: 0, left: 0, right: 0, child: pw.Image(headerImg, fit: pw.BoxFit.fitWidth)),
-          pw.Positioned(bottom: 0, left: 0, right: 0, child: pw.Image(footerImg, fit: pw.BoxFit.fitWidth)),
+    // zero margin: the letterhead images run edge to edge, the body is padded section by section
+    pageTheme: pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero),
+    // letterhead top, then plant title | place | mobile and the reference on every page
+    header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      pw.Image(headerImg, fit: pw.BoxFit.fitWidth),
+      pw.SizedBox(height: 6),
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 28),
+        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: const pw.BoxDecoration(color: _light, borderRadius: pw.BorderRadius.all(pw.Radius.circular(4))),
+            child: pw.Text(cleanText(q.headline), maxLines: 2, style: pw.TextStyle(fontSize: 8.6, fontWeight: pw.FontWeight.bold, color: _navy)),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
+            pw.Text(cleanText('Ref: ${p.quoteNumber}  |  Page ${ctx.pageNumber} of ${ctx.pagesCount}'), style: const pw.TextStyle(fontSize: 8, color: _muted)),
+          ]),
+          pw.SizedBox(height: 3),
+          pw.Divider(color: _border, height: 1),
+          pw.SizedBox(height: 8),
         ]),
       ),
-    ),
-    // plant title | place | mobile and the reference on every page
-    header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: const pw.BoxDecoration(color: _light, borderRadius: pw.BorderRadius.all(pw.Radius.circular(4))),
-        child: pw.Text(cleanText(q.headline), maxLines: 2, style: pw.TextStyle(fontSize: 8.6, fontWeight: pw.FontWeight.bold, color: _navy)),
-      ),
-      pw.SizedBox(height: 4),
-      pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
-        pw.Text(cleanText('Ref: ${p.quoteNumber}  |  Page ${ctx.pageNumber} of ${ctx.pagesCount}'), style: const pw.TextStyle(fontSize: 8, color: _muted)),
-      ]),
-      pw.SizedBox(height: 3),
-      pw.Divider(color: _border, height: 1),
-      pw.SizedBox(height: 8),
+    ]),
+    footer: (ctx) => pw.Column(mainAxisSize: pw.MainAxisSize.min, crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      pw.SizedBox(height: 6),
+      pw.Image(footerImg, fit: pw.BoxFit.fitWidth),
     ]),
     build: (ctx) => body,
   ));
 
   return doc.save();
-}
-
-/// Reads the width and height of a PNG without decoding it (null for other formats).
-(int, int)? _pngSize(Uint8List b) {
-  if (b.length < 24 || b[0] != 0x89 || b[1] != 0x50 || b[2] != 0x4E || b[3] != 0x47) return null;
-  int u32(int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
-  final w = u32(16), h = u32(20);
-  return (w > 0 && h > 0) ? (w, h) : null;
 }
