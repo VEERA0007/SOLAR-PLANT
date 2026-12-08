@@ -1,252 +1,251 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'screens/appliances_screen.dart';
-import 'screens/employee_inverters_screen.dart';
-import 'screens/estimator_screen.dart';
-import 'screens/home_screen.dart';
-import 'screens/login_screen.dart';
-import 'screens/service_screen.dart';
-import 'state/app_state.dart';
-import 'widgets/settings_and_profile_dialogs.dart';
+import 'core/i18n.dart';
+import 'core/store.dart';
+import 'core/update.dart';
+import 'ui/appliance_page.dart';
+import 'ui/employee_home.dart';
+import 'ui/estimator_page.dart';
+import 'ui/home_page.dart';
+import 'ui/inverter_tab.dart';
+import 'ui/login_page.dart';
+import 'ui/permissions.dart';
+import 'ui/service_page.dart';
+import 'ui/sun_scene.dart';
+import 'ui/theme.dart';
+import 'ui/update_dialog.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const GenSolarPlannerApp());
+  await SunScenePainter.preload();
+  runApp(const SolarApp());
 }
 
-class GenSolarPlannerApp extends StatefulWidget {
-  const GenSolarPlannerApp({super.key});
-
+class SolarApp extends StatefulWidget {
+  const SolarApp({super.key});
   @override
-  State<GenSolarPlannerApp> createState() => _GenSolarPlannerAppState();
+  State<SolarApp> createState() => _SolarAppState();
 }
 
-class _GenSolarPlannerAppState extends State<GenSolarPlannerApp> {
-  final AppState _state = AppState();
+class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
+  bool _updateOpen = false;
+  DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
+  final AppState state = AppState();
+  Timer? _clock;
+  Timer? _live;
+  final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
-    _state.init();
+    WidgetsBinding.instance.addObserver(this);
+    state.load().then((_) async {
+      _autoUpdateCheck();
+      await state.sync();
+      if (state.site.auto) state.locate(); // refreshes place, state and sun data from GPS when allowed
+      state.refreshInverters(force: true); // real inverter values as soon as the app opens
+    });
+    // day/night auto mode re-evaluates every minute
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && state.prefs.dark == null) setState(() {});
+    });
+    // live inverter values: a fresh portal read about every 10 minutes while the app is open
+    _live = Timer.periodic(const Duration(minutes: 5), (_) => state.refreshInverters());
+  }
+
+  Future<void> _autoUpdateCheck() async {
+    if (_updateOpen) return;
+    _lastCheck = DateTime.now();
+    final res = await checkForUpdate();
+    final u = res.update;
+    final ctx = navKey.currentContext;
+    if (u == null || ctx == null || !ctx.mounted || _updateOpen) return;
+    _updateOpen = true;
+    await showUpdateDialog(ctx, u, res.currentLabel);
+    _updateOpen = false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState st) {
+    if (st != AppLifecycleState.resumed) return;
+    state.refreshInverters();
+    if (DateTime.now().difference(_lastCheck) > const Duration(minutes: 20)) _autoUpdateCheck();
   }
 
   @override
   void dispose() {
-    _state.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _clock?.cancel();
+    _live?.cancel();
+    state.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _state,
+    return ListenableBuilder(
+      listenable: state,
       builder: (context, _) {
+        final dark = state.isDark(DateTime.now());
+        final theme = buildTheme(dark);
         return MaterialApp(
-          title: 'Gen Solar Planner & Calculator',
+          navigatorKey: navKey,
+          title: 'Gen Solar - Solar Plant',
           debugShowCheckedModeBanner: false,
-          themeMode: _state.themeMode,
-          theme: ThemeData(
-            useMaterial3: true,
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF059669),
-              primary: const Color(0xFF059669),
-              secondary: const Color(0xFF0F2942),
-              brightness: Brightness.light,
+          theme: theme.copyWith(
+            navigationBarTheme: NavigationBarThemeData(
+              labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11.5, height: 1.1, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurfaceVariant)),
             ),
           ),
-          darkTheme: ThemeData(
-            useMaterial3: true,
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF10B981),
-              primary: const Color(0xFF10B981),
-              secondary: const Color(0xFF38BDF8),
-              brightness: Brightness.dark,
-            ),
-          ),
-          // Auto-Fit responsive scaling controlled by Settings -> Display -> Text Size
           builder: (context, child) {
             final mq = MediaQuery.of(context);
             return MediaQuery(
-              data: mq.copyWith(textScaler: TextScaler.linear(_state.textScale)),
-              child: child ?? const SizedBox.shrink(),
+              data: mq.copyWith(textScaler: TextScaler.linear(autoTextScale(mq) * state.prefs.textScale)),
+              child: child!,
             );
           },
-          home: !_state.initialized
+          home: !state.loaded
               ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-              : (!_state.isLoggedIn
-                  ? LoginScreen(state: _state)
-                  : _MainNavigationShell(state: _state)),
+              : (state.role == null ? LoginPage(state: state) : Shell(state: state)),
         );
       },
     );
   }
 }
 
-class _MainNavigationShell extends StatefulWidget {
+class Shell extends StatefulWidget {
   final AppState state;
-  const _MainNavigationShell({required this.state});
-
+  const Shell({super.key, required this.state});
   @override
-  State<_MainNavigationShell> createState() => _MainNavigationShellState();
+  State<Shell> createState() => _ShellState();
 }
 
-class _MainNavigationShellState extends State<_MainNavigationShell> {
-  int _tabIndex = 0;
-  bool _checkedPermissionsPrompt = false;
+class _ShellState extends State<Shell> {
+  static const _icons = <int, IconData>{
+    0: Icons.home_outlined,
+    1: Icons.calculate_outlined,
+    2: Icons.memory_outlined,
+    3: Icons.electric_bolt_outlined,
+    4: Icons.build_outlined,
+  };
+  static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
+
+  AppState get state => widget.state;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_checkedPermissionsPrompt && !widget.state.permissionsOnboardingDone) {
-      _checkedPermissionsPrompt = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          showDialog<void>(
-            context: context,
-            builder: (_) => PermissionsOnboardingDialog(state: widget.state),
-          );
-        }
-      });
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await askPermissionsFirstRun(context);
+      if (mounted && state.site.auto) state.locate();
+    });
+  }
+
+  Widget _page(int i) {
+    switch (i) {
+      case 0:
+        return state.isEmployee ? EmployeeHomePage(state: state) : HomePage(state: state);
+      case 1:
+        return EstimatorPage(state: state);
+      case 2:
+        return AppliancePage(state: state);
+      case 3:
+        return InverterTab(state: state);
+      default:
+        return ServicePage(state: state);
     }
-  }
-
-  void _openInverterSync() {
-    showDialog<void>(
-      context: context,
-      builder: (_) => InverterSyncDialog(state: widget.state),
-    );
-  }
-
-  void _openProfile() {
-    showDialog<void>(
-      context: context,
-      builder: (_) => widget.state.isEmployee
-          ? EmployeeProfileDialog(state: widget.state)
-          : CustomerProfileDialog(state: widget.state),
-    );
-  }
-
-  void _openSettings({int initialTab = 0}) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => SettingsDialog(
-        state: widget.state,
-        initialTab: initialTab,
-        onOpenInverterConnect: _openInverterSync,
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.state;
-    final isEmp = state.isEmployee;
-
-    // Customer: 3 tabs (Home, Load, Service — Estimator & Inverters hidden, NO Alerts tab)
-    // Employee: 5 tabs (Home, Inverters, Estimator, Load, Service — NO Alerts tab; O&M Alerts in Home Popup & Settings -> Alerts)
-    final pages = isEmp
-        ? [
-            HomeScreen(
-              state: state,
-              onOpenInverterSync: _openInverterSync,
-              onSwitchToInvertersTab: () => setState(() => _tabIndex = 1),
-            ),
-            EmployeeInvertersScreen(
-              state: state,
-              onOpenInverterConnect: _openInverterSync,
-            ),
-            EstimatorScreen(state: state),
-            AppliancesScreen(state: state),
-            ServiceScreen(state: state),
-          ]
-        : [
-            HomeScreen(
-              state: state,
-              onOpenInverterSync: _openInverterSync,
-            ),
-            AppliancesScreen(state: state),
-            ServiceScreen(state: state),
-          ];
-
-    final navItems = isEmp
-        ? const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.electric_bolt_outlined), selectedIcon: Icon(Icons.electric_bolt_rounded), label: 'Inverters'),
-            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate_rounded), label: 'Estimator'),
-            NavigationDestination(icon: Icon(Icons.devices_other_outlined), selectedIcon: Icon(Icons.devices_other_rounded), label: 'Load'),
-            NavigationDestination(icon: Icon(Icons.build_outlined), selectedIcon: Icon(Icons.build_rounded), label: 'Service'),
-          ]
-        : const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.devices_other_outlined), selectedIcon: Icon(Icons.devices_other_rounded), label: 'Load'),
-            NavigationDestination(icon: Icon(Icons.build_outlined), selectedIcon: Icon(Icons.build_rounded), label: 'Service'),
-          ];
-
-    final safeIdx = _tabIndex.clamp(0, pages.length - 1);
-    final activeAlertsCount = state.buildLiveOmAlerts().length;
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 12,
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF059669).withOpacity(0.14),
-                borderRadius: BorderRadius.circular(10),
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final vis = state.visibleTabs;
+        final idx = vis.indexOf(state.tab).clamp(0, vis.length - 1);
+        return Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                // Phones and tablets keep a readable column; desktop windows use the full width.
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? double.infinity : 760),
+                child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
               ),
-              child: const Icon(Icons.wb_sunny_rounded, color: Color(0xFF059669), size: 20),
             ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Gen Solar', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                Text(
-                  isEmp ? 'Employee · ${state.employeeProfile.designation}' : 'Customer Portal',
-                  style: const TextStyle(fontSize: 10.5, color: Colors.grey),
+          ),
+          bottomNavigationBar: _NavBar(
+            index: idx,
+            onTap: (i) => state.setTab(vis[i]),
+            items: [for (final i in vis) (_icons[i]!, tr(state.lang, _keys[i]!))],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Bottom tabs: icons sit on one line, every label is a single centred line that
+/// shrinks to fit its slot, so nothing wraps or drifts out of alignment.
+class _NavBar extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onTap;
+  final List<(IconData, String)> items;
+  const _NavBar({required this.index, required this.onTap, required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final slot = MediaQuery.sizeOf(context).width.clamp(0, 760) / items.length;
+    final fs = (slot / 9.6).clamp(8.8, 12.5).toDouble();
+    return Material(
+      color: Theme.of(context).navigationBarTheme.backgroundColor ?? cs.surfaceContainer,
+      elevation: 0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: .6)))),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 66,
+            child: Row(children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onTap(i),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 54,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: i == index ? cs.secondaryContainer : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Icon(items[i].$1, size: 24, color: i == index ? cs.primary : cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 3),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: SizedBox(
+                          height: 16,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              items[i].$2,
+                              maxLines: 1,
+                              textScaler: TextScaler.noScaling,
+                              style: TextStyle(fontSize: fs, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, color: i == index ? cs.primary : cs.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
                 ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Read-Only Profile',
-            onPressed: _openProfile,
-            icon: Icon(isEmp ? Icons.badge_rounded : Icons.account_circle_rounded),
-          ),
-          IconButton(
-            tooltip: 'Settings & Live Alerts',
-            onPressed: () => _openSettings(initialTab: 0),
-            icon: Badge(
-              isLabelVisible: activeAlertsCount > 0,
-              label: Text('$activeAlertsCount'),
-              child: const Icon(Icons.settings_rounded),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sign Out',
-            onPressed: () async {
-              await state.logout();
-              if (mounted) setState(() => _tabIndex = 0);
-            },
-            icon: const Icon(Icons.logout_rounded),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: pages[safeIdx],
+            ]),
           ),
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: safeIdx,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: navItems,
       ),
     );
   }
