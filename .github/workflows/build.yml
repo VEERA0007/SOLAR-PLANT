@@ -148,7 +148,9 @@ jobs:
           BUILD=$(( ${{ github.run_number }} + 100 ))
           TAG="build-$BUILD"
           find dist -type f -print
-          gh release create "$TAG" $(find dist -type f) \
+          # only the app files go into the release, not the layout screenshots
+          FILES=$(find dist/android-apk dist/web-zip -type f)
+          gh release create "$TAG" $FILES \
             --title "Solar Plant $VERSION (build $BUILD)" \
             --notes "Version $VERSION, build $BUILD. Android: install the .apk. Web: unzip and host." \
             --latest
