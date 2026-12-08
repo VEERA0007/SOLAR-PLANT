@@ -487,12 +487,19 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
       pw.SizedBox(height: 8),
   ]);
 
+  // Fixed box for each letterhead image: an Image with only a fit mode takes all the height it is offered.
+  final pageW = PdfPageFormat.a4.width;
+  final hs = _pngSize(header) ?? (2067, 170);
+  final fs = _pngSize(footer) ?? (2067, 371);
+  final headerH = pageW * hs.$2 / hs.$1;
+  final footerH = pageW * fs.$2 / fs.$1;
+
   doc.addPage(pw.MultiPage(
     // zero margin: the letterhead images run edge to edge, the body is padded section by section
     pageTheme: pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero),
     // letterhead top, then plant title | place | mobile and the reference on every page
     header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      pw.Image(headerImg, fit: pw.BoxFit.fitWidth),
+      pw.Image(headerImg, width: pageW, height: headerH, fit: pw.BoxFit.fill),
       pw.SizedBox(height: 6),
       pw.Padding(
         padding: const pw.EdgeInsets.symmetric(horizontal: 28),
@@ -514,10 +521,18 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
     ]),
     footer: (ctx) => pw.Column(mainAxisSize: pw.MainAxisSize.min, crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
       pw.SizedBox(height: 6),
-      pw.Image(footerImg, fit: pw.BoxFit.fitWidth),
+      pw.Image(footerImg, width: pageW, height: footerH, fit: pw.BoxFit.fill),
     ]),
     build: (ctx) => body,
   ));
 
   return doc.save();
+}
+
+/// Reads the width and height of a PNG without decoding it (null for other formats).
+(int, int)? _pngSize(Uint8List b) {
+  if (b.length < 24 || b[0] != 0x89 || b[1] != 0x50 || b[2] != 0x4E || b[3] != 0x47) return null;
+  int u32(int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+  final w = u32(16), h = u32(20);
+  return (w > 0 && h > 0) ? (w, h) : null;
 }
