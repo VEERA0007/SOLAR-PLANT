@@ -5,11 +5,16 @@ import 'package:flutter/material.dart';
 const kTabAnim = Duration(milliseconds: 280);
 const kTabCurve = Curves.easeOutCubic;
 
+/// Size of the soft highlight under the picked tab (the Material 3 proportions).
+const kNavPillW = 64.0;
+const kNavPillH = 32.0;
+
+/// One bottom tab. The icon is a Material Symbols glyph; the picked tab fills it in and makes the
+/// stroke a little heavier (the font is variable, so the change is a smooth morph, not a swap).
 class NavItem {
   final IconData icon;
-  final IconData activeIcon;
   final String label;
-  const NavItem(this.icon, this.activeIcon, this.label);
+  const NavItem(this.icon, this.label);
 }
 
 /// Keeps every tab alive (so a half-filled form is still there when you come back) but shows one at
@@ -90,12 +95,10 @@ class AppNavBar extends StatelessWidget {
   final List<NavItem> items;
   const AppNavBar({super.key, required this.index, required this.onTap, required this.items});
 
-  static const _height = 66.0;
-  static const _pillW = 54.0;
-  static const _pillH = 30.0;
+  static const _height = 68.0;
   static const _gap = 3.0;
   static const _labelH = 16.0;
-  static const _top = (_height - (_pillH + _gap + _labelH)) / 2;
+  static const _top = (_height - (kNavPillH + _gap + _labelH)) / 2;
 
   @override
   Widget build(BuildContext context) {
@@ -116,10 +119,10 @@ class AppNavBar extends StatelessWidget {
                 AnimatedPositioned(
                   duration: kTabAnim,
                   curve: kTabCurve,
-                  left: slot * index + (slot - _pillW) / 2,
+                  left: slot * index + (slot - kNavPillW) / 2,
                   top: _top,
-                  width: _pillW,
-                  height: _pillH,
+                  width: kNavPillW,
+                  height: kNavPillH,
                   child: DecoratedBox(
                     decoration: BoxDecoration(color: cs.primary.withValues(alpha: .13), borderRadius: BorderRadius.circular(16)),
                   ),
@@ -158,15 +161,22 @@ class _Item extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           SizedBox(
-            width: AppNavBar._pillW,
-            height: AppNavBar._pillH,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, anim) => FadeTransition(
-                opacity: anim,
-                child: ScaleTransition(scale: Tween<double>(begin: .82, end: 1).animate(anim), child: child),
+            width: kNavPillW,
+            height: kNavPillH,
+            child: Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: selected ? 1 : 0),
+                duration: kTabAnim,
+                curve: kTabCurve,
+                builder: (context, v, _) => Icon(
+                  item.icon,
+                  size: 26,
+                  fill: v,
+                  weight: 400 + 100 * v,
+                  opticalSize: 24,
+                  color: Color.lerp(cs.onSurfaceVariant, cs.primary, v),
+                ),
               ),
-              child: Icon(selected ? item.activeIcon : item.icon, key: ValueKey(selected), size: 24, color: color),
             ),
           ),
           const SizedBox(height: AppNavBar._gap),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_plant/core/store.dart';
@@ -80,10 +81,17 @@ Future<AppState> _signedIn(WidgetTester t, UserRole r) async {
 
 Finder _barText(String label) => find.descendant(of: find.byType(AppNavBar), matching: find.text(label));
 Finder _barIcon(IconData i) => find.descendant(of: find.byType(AppNavBar), matching: find.byIcon(i));
+double _fill(WidgetTester t, IconData i) => t.widget<Icon>(_barIcon(i)).fill ?? 0;
 
 /// Pill's left edge on screen.
 double _pillX(WidgetTester t) =>
     t.getTopLeft(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(DecoratedBox)).first).dx;
+
+void _phone(WidgetTester t, Size size) {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+}
 
 /// Opacity of each tab's slot in the stack (hidden tabs are 0).
 List<double> _slotOpacities(WidgetTester t) {
@@ -115,20 +123,21 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('picked tab shows its filled icon, the others stay outlined', (t) async {
+  testWidgets('picked tab fills its icon in, the others stay outline', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    expect(_barIcon(Icons.home_rounded), findsOneWidget);
-    expect(_barIcon(Icons.solar_power_outlined), findsOneWidget);
-    expect(_barIcon(Icons.solar_power), findsNothing);
+    expect(_fill(t, Symbols.home_rounded), 1);
+    expect(_fill(t, Symbols.solar_power_rounded), 0);
     await t.tap(_barText('Inverter'));
     await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump(const Duration(milliseconds: 140));
+    // half way: the old icon is part way to outline and the new one part way to filled
+    expect(_fill(t, Symbols.home_rounded), allOf(greaterThan(0), lessThan(1)));
+    expect(_fill(t, Symbols.solar_power_rounded), allOf(greaterThan(0), lessThan(1)));
     await t.pump(const Duration(milliseconds: 400));
     expect(s.tab, 3);
-    expect(_barIcon(Icons.solar_power), findsOneWidget);
-    expect(_barIcon(Icons.solar_power_outlined), findsNothing);
-    expect(_barIcon(Icons.home_outlined), findsOneWidget);
-    expect(_barIcon(Icons.home_rounded), findsNothing);
+    expect(_fill(t, Symbols.solar_power_rounded), 1);
+    expect(_fill(t, Symbols.home_rounded), 0);
     await _shot(t, 'nav-inverter-selected');
     await t.pumpWidget(const SizedBox());
     s.dispose();
@@ -161,7 +170,7 @@ void main() {
     expect(x1, greaterThan(xm));
     // lands exactly under the second slot
     final slot = 412 / 5;
-    expect(x1, closeTo(slot + (slot - 54) / 2, 0.5));
+    expect(x1, closeTo(slot + (slot - kNavPillW) / 2, 0.5));
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
@@ -181,7 +190,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     expect(t.state(find.byType(EmployeeHomePage)), same(before));
     // the highlight went back under the first slot
-    expect(_pillX(t), closeTo((412 / 5 - 54) / 2, 0.5));
+    expect(_pillX(t), closeTo((412 / 5 - kNavPillW) / 2, 0.5));
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
@@ -195,5 +204,44 @@ void main() {
     await _shot(t, 'nav-customer-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();
+  });
+
+  testWidgets('icon sheet: the old set next to the new set', (t) async {
+    const labels = ['Home', 'Inverter', 'Estimator', 'Appliance', 'Service'];
+    const before = [Icons.home_outlined, Icons.solar_power_outlined, Icons.request_quote_outlined, Icons.devices_other_outlined, Icons.handyman_outlined];
+    const now = [Symbols.home_rounded, Symbols.solar_power_rounded, Symbols.calculate_rounded, Symbols.electric_meter_rounded, Symbols.home_repair_service_rounded];
+    Widget row(String title, String note, List<Widget> icons) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            Text(note, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            const SizedBox(height: 10),
+            Row(children: [
+              for (var i = 0; i < icons.length; i++)
+                Expanded(child: Column(children: [icons[i], const SizedBox(height: 4), Text(labels[i], style: const TextStyle(fontSize: 11))])),
+            ]),
+          ]),
+        );
+    _phone(t, const Size(412, 440));
+    await t.pumpWidget(RepaintBoundary(
+      key: _key,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(false),
+        home: Scaffold(
+          body: SafeArea(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              row('Before', 'Material Icons (2014 set), filled shapes', [for (final i in before) Icon(i, size: 30)]),
+              row('Now, idle', 'Material Symbols Rounded, outline', [for (final i in now) Icon(i, size: 30, fill: 0, weight: 400, opticalSize: 24)]),
+              row('Now, picked', 'same icon, filled and slightly heavier', [for (final i in now) Icon(i, size: 30, fill: 1, weight: 500, opticalSize: 24, color: const Color(0xFF1565C0))]),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    await _shot(t, 'icons-before-after');
+    await t.pumpWidget(const SizedBox());
   });
 }
