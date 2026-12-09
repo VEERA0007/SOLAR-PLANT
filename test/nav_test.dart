@@ -25,6 +25,8 @@ import 'package:solar_plant/ui/theme.dart';
 /// find it in the package cache and register it (otherwise every icon would draw as a square).
 Future<void> _loadSymbolsFont() async {
   final cfg = File('.dart_tool/package_config.json');
+  // ignore: avoid_print
+  print('symbols font: config ${cfg.existsSync()} in ${Directory.current.path}');
   if (!cfg.existsSync()) return;
   final pkgs = (jsonDecode(cfg.readAsStringSync()) as Map<String, dynamic>)['packages'] as List<dynamic>;
   for (final p in pkgs) {
@@ -32,8 +34,12 @@ Future<void> _loadSymbolsFont() async {
     var root = Uri.parse(p['rootUri'] as String);
     if (!root.hasScheme) root = cfg.parent.uri.resolveUri(root);
     final dir = Directory.fromUri(root.resolve('lib/fonts/'));
+    // ignore: avoid_print
+    print('symbols font: dir ${dir.path} exists ${dir.existsSync()} root $root');
     if (!dir.existsSync()) return;
     for (final f in dir.listSync().whereType<File>()) {
+      // ignore: avoid_print
+      print('symbols font: file ${f.path}');
       if (!f.path.contains('Rounded')) continue;
       final loader = FontLoader('packages/material_symbols_icons/MaterialSymbolsRounded');
       loader.addFont(Future.value(ByteData.view(Uint8List.fromList(f.readAsBytesSync()).buffer)));
