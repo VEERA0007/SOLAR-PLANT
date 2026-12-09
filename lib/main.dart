@@ -6,6 +6,7 @@ import 'core/i18n.dart';
 import 'core/phone_auth.dart';
 import 'core/store.dart';
 import 'core/update.dart';
+import 'ui/app_nav.dart';
 import 'ui/appliance_page.dart';
 import 'ui/employee_home.dart';
 import 'ui/estimator_page.dart';
@@ -152,12 +153,13 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  static const _icons = <int, IconData>{
-    0: Icons.home_outlined,
-    1: Icons.calculate_outlined,
-    2: Icons.memory_outlined,
-    3: Icons.electric_bolt_outlined,
-    4: Icons.build_outlined,
+  // Outline when idle, filled when picked. Tab numbers stay fixed (see AppState.visibleTabs).
+  static const _icons = <int, (IconData, IconData)>{
+    0: (Icons.home_outlined, Icons.home_rounded),
+    1: (Icons.request_quote_outlined, Icons.request_quote),
+    2: (Icons.devices_other_outlined, Icons.devices_other),
+    3: (Icons.solar_power_outlined, Icons.solar_power),
+    4: (Icons.handyman_outlined, Icons.handyman),
   };
   static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
 
@@ -201,83 +203,17 @@ class _ShellState extends State<Shell> {
               child: ConstrainedBox(
                 // Phones and tablets keep a readable column; desktop windows use the full width.
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? double.infinity : 760),
-                child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
+                child: TabStack(index: idx, children: [for (final i in vis) _page(i)]),
               ),
             ),
           ),
-          bottomNavigationBar: _NavBar(
+          bottomNavigationBar: AppNavBar(
             index: idx,
             onTap: (i) => state.setTab(vis[i]),
-            items: [for (final i in vis) (_icons[i]!, tr(state.lang, _keys[i]!))],
+            items: [for (final i in vis) NavItem(_icons[i]!.$1, _icons[i]!.$2, tr(state.lang, _keys[i]!))],
           ),
         );
       },
-    );
-  }
-}
-
-/// Bottom tabs: icons sit on one line, every label is a single centred line that
-/// shrinks to fit its slot, so nothing wraps or drifts out of alignment.
-class _NavBar extends StatelessWidget {
-  final int index;
-  final ValueChanged<int> onTap;
-  final List<(IconData, String)> items;
-  const _NavBar({required this.index, required this.onTap, required this.items});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final slot = MediaQuery.sizeOf(context).width.clamp(0, 760) / items.length;
-    final fs = (slot / 9.6).clamp(8.8, 12.5).toDouble();
-    return Material(
-      color: Theme.of(context).navigationBarTheme.backgroundColor ?? cs.surfaceContainer,
-      elevation: 0,
-      child: DecoratedBox(
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: .6)))),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 66,
-            child: Row(children: [
-              for (var i = 0; i < items.length; i++)
-                Expanded(
-                  child: InkWell(
-                    onTap: () => onTap(i),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 54,
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: i == index ? cs.secondaryContainer : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(items[i].$1, size: 24, color: i == index ? cs.primary : cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 3),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: SizedBox(
-                          height: 16,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              items[i].$2,
-                              maxLines: 1,
-                              textScaler: TextScaler.noScaling,
-                              style: TextStyle(fontSize: fs, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, color: i == index ? cs.primary : cs.onSurfaceVariant),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ),
     );
   }
 }

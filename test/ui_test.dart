@@ -133,6 +133,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       await t.tap(find.text('Estimator').last);
       await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 400)); // the tab change animates over 280 ms and starts on the first frame
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
@@ -167,6 +168,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       await t.tap(find.text('Service').last);
       await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 400));
       expect(t.takeException(), isNull);
       final n = dark ? 'night' : 'day';
       await _shot(t, 'service-maint-$n');
@@ -256,6 +258,7 @@ void main() {
       await _shot(t, 'appl-bom-$n');
       await t.tap(find.textContaining('in Estimator'));
       await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 400));
       expect(s.tab, 1);
       expect(t.takeException(), isNull);
       await _shot(t, 'appl-estimator-$n');
@@ -345,6 +348,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       s.setTab(1);
       await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(milliseconds: 400));
       final n = dark ? 'night' : 'day';
       expect(find.text('Solar Estimator'), findsWidgets);
       await _shot(t, 'est-form-$n');
@@ -630,7 +634,7 @@ void main() {
       await t.pumpWidget(Harness(s));
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
-      expect(s.visibleTabs, [0, 1, 2, 3, 4]);
+      expect(s.visibleTabs, [0, 3, 1, 2, 4]); // Home, Inverter, Estimator, Appliance, Service
       expect(find.text('Attendance'), findsWidgets);
       expect(find.text('Leads'), findsWidgets);
       expect(find.text('Quick Estimator'), findsWidgets);
@@ -652,6 +656,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     s.setTab(3);
     await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(milliseconds: 400));
     expect(t.takeException(), isNull);
     await _shot(t, 'employee-inverter-empty');
     await t.pumpWidget(const SizedBox());
