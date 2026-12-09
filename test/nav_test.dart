@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -20,7 +21,30 @@ import 'package:solar_plant/ui/theme.dart';
 
 /// The bottom bar: tab order, icons, the sliding highlight and the screen transition.
 
+/// The tab icons come from the material_symbols_icons font; a plain test run doesn't load it, so
+/// find it in the package cache and register it (otherwise every icon would draw as a square).
+Future<void> _loadSymbolsFont() async {
+  final cfg = File('.dart_tool/package_config.json');
+  if (!cfg.existsSync()) return;
+  final pkgs = (jsonDecode(cfg.readAsStringSync()) as Map<String, dynamic>)['packages'] as List<dynamic>;
+  for (final p in pkgs) {
+    if (p['name'] != 'material_symbols_icons') continue;
+    var root = Uri.parse(p['rootUri'] as String);
+    if (!root.hasScheme) root = cfg.parent.uri.resolveUri(root);
+    final dir = Directory.fromUri(root.resolve('lib/fonts/'));
+    if (!dir.existsSync()) return;
+    for (final f in dir.listSync().whereType<File>()) {
+      if (!f.path.contains('Rounded')) continue;
+      final loader = FontLoader('packages/material_symbols_icons/MaterialSymbolsRounded');
+      loader.addFont(Future.value(ByteData.view(Uint8List.fromList(f.readAsBytesSync()).buffer)));
+      await loader.load();
+      return;
+    }
+  }
+}
+
 Future<void> _loadFonts() async {
+  await _loadSymbolsFont();
   final root = Platform.environment['FLUTTER_ROOT'];
   if (root == null) return;
   final dir = Directory('$root/bin/cache/artifacts/material_fonts');
