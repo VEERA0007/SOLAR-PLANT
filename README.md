@@ -4,22 +4,29 @@ Built from the code of [Solar-Planner-Calculator](https://github.com/VEERA0007/S
 The original repository is not changed. The **Solar Analysis tab is removed** in this app.
 
 ## Who can sign in
-Mobile number and OTP, in two roles (see `lib/core/accounts.dart` to add people):
+Mobile number and a one-time code, in two roles:
 
 | | Customer | Employee |
 |---|---|---|
 | Tabs | Home, Appliance, Service | Home, Estimator, Appliance, Inverter, Service |
-| Home | Inverter-synced values (NA until the inverter is connected) | Welcome screen with Attendance, Leads, Quick Estimator, Give a Quotation |
+| Home | Inverter-synced values (NA until the inverter is connected) | Welcome screen with Attendance, Leaves, Tour bills, Leads, Quick Estimator, Give a Quotation (managers also get Approvals) |
 | Inverters | One inverter, one set of alerts | Many inverters / plants, fleet view, O&M alerts for all |
 | Profile | Read-only details, NA when empty | Name, designation, mobile, mail, photo upload, hierarchy |
 
-The OTPs in `accounts.dart` are fixed test codes kept inside the app. A real SMS OTP needs a server.
+**Live build** (for all employees): Firebase sends the SMS code, and the company laptop server
+(`server/`) says who the number belongs to, customer or employee or manager. Attendance, leaves,
+tour bills, leads and quotations are saved on the laptop, managers approve in the app, and the
+office location is set once in the laptop's admin page (employees cannot change it).
+See **[docs/GO_LIVE.md](docs/GO_LIVE.md)** for the setup and **[server/README.md](server/README.md)** for the laptop server.
+
+**Demo build** (no server address / Firebase keys at build time): the two fixed test accounts in
+`lib/core/accounts.dart` with their fixed OTPs, data kept on the phone only. This is what the web build and the tests use.
 Google / email sign-in is a placeholder button for later.
 
 ## Main parts
 - **Inverter sync**: manufacturer portal login or API for 8 brands, refreshed on open and about every 5 minutes. Portal passwords are kept in the phone's encrypted storage.
 - **Quotation**: one engine (`lib/core/quotation.dart`) feeds the Estimator tab, Quick Estimator and Give a Quotation, so the PDF and Word file are identical from every place. Letterhead images are in `assets/images`.
-- **Attendance**: 50 m office radius, live front-camera photo for field check-in, several check-ins per day. The office position is set once in the app by the manager.
+- **Attendance**: 50 m office radius (set by the company in the admin page), live front-camera photo for field check-in, several check-ins per day. The server checks the distance again, so a phone cannot claim to be in the office.
 - **Rooftop map**: live location, building outline from OpenStreetMap (manual tracing as a fallback), south-facing tables (6 ft front / 8 ft back by default), sun-based shadow check.
 
 ## Build

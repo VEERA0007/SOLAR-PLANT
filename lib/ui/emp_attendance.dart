@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import '../core/accounts.dart';
 import '../core/attendance_logic.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
@@ -81,8 +80,7 @@ class _AttendanceTabState extends State<_AttendanceTab> {
 
   AppState get s => widget.state;
   EmpData get emp => s.emp;
-  double? get officeLat => kOfficeLat ?? emp.officeLat;
-  double? get officeLng => kOfficeLng ?? emp.officeLng;
+  OfficeInfo get office => s.office;
 
   void _say(String m, {bool error = false}) {
     if (!mounted) return;
@@ -191,11 +189,11 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     try {
       final pos = await _position();
       if (pos == null) return;
-      final cls = classifyCheckIn(lat: pos.latitude, lng: pos.longitude, officeLat: officeLat, officeLng: officeLng);
+      final cls = classifyCheckIn(lat: pos.latitude, lng: pos.longitude, officeLat: office.lat, officeLng: office.lng, radiusM: office.radiusM);
       final id = DateTime.now().millisecondsSinceEpoch.toString();
       var photo = '';
       if (cls.kind == CheckKind.field) {
-        _say(cls.distanceM < 0 ? 'Office location is not set, so a live photo is needed.' : 'You are ${cls.distanceM.round()} m from the office. A live photo is needed.');
+        _say('You are ${cls.distanceM.round()} m from the office. A live photo is needed.');
         photo = await _livePhoto(id);
         if (photo.isEmpty) {
           _say('Check-in cancelled. Away from the office a live photo is needed.', error: true);
@@ -235,26 +233,6 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     }
   }
 
-  Future<void> _setOffice() async {
-    final pos = await _position();
-    if (pos == null || !mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Set office location?'),
-        content: Text('Use your current position (${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}) as the office. Check-ins within ${kOfficeRadiusM.round()} m of it count as Office Check In. Do this only while you are at the office.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Set office here')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      emp.setOffice(pos.latitude, pos.longitude);
-      _say('Office location saved.');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -267,7 +245,6 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     final dayKeys = days.keys.toList()..sort((a, b) => b.compareTo(a));
     final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final presentDays = days.keys.where((d) => d.startsWith(monthPrefix)).length;
-    final officeSet = officeLat != null && officeLng != null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -331,22 +308,20 @@ class _AttendanceTabState extends State<_AttendanceTab> {
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(officeSet ? Icons.business : Icons.business_outlined, color: officeSet ? C.sky : C.amber),
+              Icon(Icons.business, color: C.sky),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(officeSet ? 'Office location set · ${kOfficeRadiusM.round()} m radius' : 'Office location not set', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                child: Text('${office.label} · ${office.radiusM.round()} m radius', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
               ),
             ]),
             const SizedBox(height: 6),
             Text(
-              officeSet
-                  ? 'Inside ${kOfficeRadiusM.round()} m of the office you get Office Check In. Anywhere else the camera opens for a live face photo, and the location is saved with it.'
-                  : 'Until the office position is set, every check-in needs a live face photo.',
+              'Inside ${office.radiusM.round()} m of the office you get Office Check In. Anywhere else the camera opens for a live face photo, and the location is saved with it. The office position is set by the company and cannot be changed on the phone.',
               style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35),
             ),
-            if (s.account?.canSetOffice == true) ...[
+            if (s.live) ...[
               const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: busy ? null : _setOffice, icon: const Icon(Icons.pin_drop_outlined, size: 18), label: Text(officeSet ? 'Update office location here' : 'Set office location here')),
+              _SyncLine(state: s),
             ],
           ]),
         ),
@@ -477,7 +452,7 @@ class _LeavesTabState extends State<_LeavesTab> {
     toast(context, 'Leave request saved');
   }
 
-  Color _statusColor(String s) => s == 'Approved' ? C.green : (s == 'Rejected' || s == 'Cancelled' ? C.red : C.amber);
+  Color _statusColor(String s) => s == 'Approved' || s == 'Reimbursed' ? C.green : (s == 'Rejected' || s == 'Cancelled' ? C.red : C.amber);
 
   @override
   Widget build(BuildContext context) {
@@ -516,7 +491,12 @@ class _LeavesTabState extends State<_LeavesTab> {
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: C.orange, foregroundColor: Colors.white),
             ),
             const SizedBox(height: 6),
-            Text('Requests are saved on this phone. Approval from the office is not connected yet, so they stay Pending.', style: TextStyle(color: C.mute, fontSize: 11.5)),
+            Text(
+              widget.state.live
+                  ? 'Your manager approves or rejects the request. The answer shows here once your phone has synced.'
+                  : 'Demo mode: requests are saved on this phone only, so they stay Pending.',
+              style: TextStyle(color: C.mute, fontSize: 11.5),
+            ),
           ]),
         ),
         Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8), child: Text('My requests', style: TextStyle(color: C.mute, fontWeight: FontWeight.w800, fontSize: 12.5))),
@@ -536,6 +516,7 @@ class _LeavesTabState extends State<_LeavesTab> {
                 Text('${l.from == l.to ? l.from : '${l.from} to ${l.to}'} · ${l.days} day${l.days == 1 ? '' : 's'}', style: TextStyle(color: C.sky, fontWeight: FontWeight.w700, fontSize: 12.5)),
                 const SizedBox(height: 4),
                 Text(l.reason, style: TextStyle(color: C.mute, fontSize: 12.5)),
+                if (l.decidedBy.isNotEmpty) Text('${l.status} by ${l.decidedBy}${l.decisionNote.isEmpty ? '' : ' - ${l.decisionNote}'}', style: TextStyle(color: C.mute, fontSize: 12, fontStyle: FontStyle.italic)),
                 if (l.status == 'Pending')
                   Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => emp.cancelLeave(l.id), child: Text('Cancel request', style: TextStyle(color: C.red)))),
               ]),
@@ -701,17 +682,56 @@ class _ToursTabState extends State<_ToursTab> {
                     Text(t.site, style: const TextStyle(fontWeight: FontWeight.w800)),
                     Text('${t.date} · ${t.category}${t.km > 0 ? ' · ${fmt1(t.km)} km' : ''}', style: TextStyle(color: C.mute, fontSize: 12)),
                     if (t.notes.isNotEmpty) Text(t.notes, style: TextStyle(color: C.mute, fontSize: 12)),
+                    if (t.decidedBy.isNotEmpty) Text('${t.status} by ${t.decidedBy}${t.decisionNote.isEmpty ? '' : ' - ${t.decisionNote}'}', style: TextStyle(color: C.mute, fontSize: 12, fontStyle: FontStyle.italic)),
                   ]),
                 ),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(inr(t.amount), style: TextStyle(color: C.orange, fontWeight: FontWeight.w800)),
-                  Tag(t.status, C.sky),
+                  Tag(t.status, t.status == 'Approved' || t.status == 'Reimbursed' ? C.green : (t.status == 'Rejected' ? C.red : C.sky)),
                 ]),
-                IconButton(onPressed: () => emp.removeTour(t.id), icon: Icon(Icons.delete_outline, color: C.red, size: 20)),
+                if (emp.canRemoveTour(t))
+                  IconButton(onPressed: () => emp.removeTour(t.id), icon: Icon(Icons.delete_outline, color: C.red, size: 20))
+                else
+                  const SizedBox(width: 14),
               ]),
             ),
           ),
       ],
     );
+  }
+}
+
+/// A one-line sync status for the attendance screen (live build only).
+class _SyncLine extends StatelessWidget {
+  final AppState state;
+  const _SyncLine({required this.state});
+  @override
+  Widget build(BuildContext context) {
+    final svc = state.syncSvc;
+    final pending = state.emp.pendingCount;
+    String text;
+    Color c;
+    if (svc != null && svc.running) {
+      text = 'Syncing with the office...';
+      c = C.sky;
+    } else if (svc != null && svc.hasError) {
+      text = pending > 0 ? '$pending change${pending == 1 ? '' : 's'} waiting - ${svc.error}' : svc.error;
+      c = C.amber;
+    } else if (pending > 0) {
+      text = '$pending change${pending == 1 ? '' : 's'} waiting to be sent';
+      c = C.amber;
+    } else if (svc?.lastOk != null) {
+      text = 'Synced with the office at ${clockText(svc!.lastOk!.millisecondsSinceEpoch)}';
+      c = C.green;
+    } else {
+      text = 'Not synced yet';
+      c = C.mute;
+    }
+    return Row(children: [
+      Icon(Icons.cloud_sync_outlined, size: 16, color: c),
+      const SizedBox(width: 6),
+      Expanded(child: Text(text, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w700))),
+      TextButton(onPressed: () => state.syncNow(), child: const Text('Sync now')),
+    ]);
   }
 }

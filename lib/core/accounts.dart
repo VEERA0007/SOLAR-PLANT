@@ -1,8 +1,9 @@
 /// Who can sign in, and what each person sees.
 ///
-/// To add another customer or employee, add one entry to [kAccounts]. The OTPs here are
-/// fixed test codes supplied by the owner: they are stored inside the app, so this is a
-/// demo-grade login. A production login needs a server that sends and checks the SMS code.
+/// Live build (Firebase + laptop server): the company directory on the laptop decides who can
+/// sign in and what they see, and Firebase checks the SMS code. [kAccounts] is not used.
+/// Demo build (no server address / Firebase keys baked in): the two entries in [kAccounts]
+/// with their fixed test OTPs are used, so the app can be shown without any server.
 enum UserRole { customer, employee }
 
 class Account {
@@ -18,7 +19,9 @@ class Account {
   final String reportingTo;
   final String joined;
   final String emergencyContact;
-  final bool canSetOffice;
+  final String territory;
+  final String shift;
+  final bool isManager; // can approve leaves and tour bills and see the team
 
   // customer record (shown read-only in the customer profile)
   final String usc;
@@ -38,11 +41,84 @@ class Account {
     this.reportingTo = '',
     this.joined = '',
     this.emergencyContact = '',
-    this.canSetOffice = false,
+    this.territory = '',
+    this.shift = '',
+    this.isManager = false,
     this.usc = '',
     this.address = '',
     this.pin = '',
   });
+
+  /// A person as the laptop server describes them (GET /api/session).
+  factory Account.fromServer(Map<String, dynamic> j) {
+    String t(String k) => (j[k] as String?) ?? '';
+    return Account(
+      role: j['role'] == 'employee' ? UserRole.employee : UserRole.customer,
+      mobile: normalizeMobile(t('mobile')),
+      otp: '',
+      name: t('name'),
+      designation: t('designation'),
+      email: t('email'),
+      employeeId: t('employeeId'),
+      department: t('department'),
+      branch: t('branch'),
+      reportingTo: t('reportingTo'),
+      joined: t('joined'),
+      emergencyContact: t('emergencyContact'),
+      territory: t('territory'),
+      shift: t('shift'),
+      isManager: j['role'] == 'employee' && j['isManager'] == true,
+      usc: t('usc'),
+      address: t('address'),
+    );
+  }
+
+  Map<String, dynamic> toServerJson() => {
+        'role': role == UserRole.employee ? 'employee' : 'customer',
+        'mobile': mobile,
+        'name': name,
+        'designation': designation,
+        'email': email,
+        'employeeId': employeeId,
+        'department': department,
+        'branch': branch,
+        'reportingTo': reportingTo,
+        'joined': joined,
+        'emergencyContact': emergencyContact,
+        'territory': territory,
+        'shift': shift,
+        'isManager': isManager,
+        'usc': usc,
+        'address': address,
+      };
+}
+
+/// The one office position everybody checks in against. Only the admin console on the laptop
+/// can change it; phones receive it from the server.
+class OfficeInfo {
+  final String label;
+  final double lat;
+  final double lng;
+  final double radiusM;
+  const OfficeInfo({required this.label, required this.lat, required this.lng, required this.radiusM});
+
+  factory OfficeInfo.fromJson(Map<String, dynamic> j) => OfficeInfo(
+        label: ((j['label'] as String?) ?? '').isEmpty ? 'Office' : (j['label'] as String),
+        lat: (j['lat'] as num?)?.toDouble() ?? kOfficeLat,
+        lng: (j['lng'] as num?)?.toDouble() ?? kOfficeLng,
+        radiusM: (j['radiusM'] as num?)?.toDouble() ?? kOfficeRadiusM,
+      );
+
+  Map<String, dynamic> toJson() => {'label': label, 'lat': lat, 'lng': lng, 'radiusM': radiusM};
+}
+
+/// One level of the company hierarchy (top first).
+class HierarchyRow {
+  final String designation;
+  final String name;
+  const HierarchyRow(this.designation, [this.name = '']);
+  factory HierarchyRow.fromJson(Map<String, dynamic> j) => HierarchyRow((j['designation'] as String?) ?? '', (j['name'] as String?) ?? '');
+  Map<String, dynamic> toJson() => {'designation': designation, 'name': name};
 }
 
 const List<Account> kAccounts = [
@@ -58,7 +134,7 @@ const List<Account> kAccounts = [
     designation: 'Solar Manager',
     email: 'testing@gmail.com',
     department: 'Solar EPC & O&M',
-    canSetOffice: true,
+    isManager: true,
   ),
 ];
 
@@ -74,11 +150,13 @@ const List<String> kHierarchy = [
   'Site Engineer / O&M Technician',
 ];
 
-/// Office centre used for "Office Check In" (50 m radius). Leave null until the real
-/// office position is set: a signed-in manager can set it from the Attendance screen.
-const double? kOfficeLat = null;
-const double? kOfficeLng = null;
+/// Built-in office position, used until the laptop server sends the real one (and in the demo
+/// build). It is the Hyderabad regional office from the company's earlier TypeScript app.
+/// Employees cannot change it: it is set in the admin console on the laptop.
+const double kOfficeLat = 17.4126;
+const double kOfficeLng = 78.4398;
 const double kOfficeRadiusM = 50;
+const OfficeInfo kDefaultOffice = OfficeInfo(label: 'Hyderabad Regional Office', lat: kOfficeLat, lng: kOfficeLng, radiusM: kOfficeRadiusM);
 
 String onlyDigits(String v) => v.replaceAll(RegExp(r'\D'), '');
 

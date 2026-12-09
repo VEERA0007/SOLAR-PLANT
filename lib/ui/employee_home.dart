@@ -4,6 +4,7 @@ import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/fleet.dart';
 import '../core/store.dart';
+import 'emp_approvals.dart';
 import 'emp_attendance.dart';
 import 'emp_leads.dart';
 import 'emp_quick_estimate.dart';
@@ -160,6 +161,32 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
           ]),
         ),
         const SizedBox(height: 12),
+
+        // ---------- manager: approvals ----------
+        if (s.live && acc?.isManager == true) ...[
+          Panel(
+            radius: 22,
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            onTap: () => _go(ApprovalsPage(state: s)),
+            child: Row(children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(color: C.purple.withValues(alpha: .16), borderRadius: BorderRadius.circular(14)),
+                child: Icon(Icons.fact_check_outlined, color: C.purple),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Approvals', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  Text('Leaves · Tour bills · Team attendance', style: TextStyle(color: C.mute, fontSize: 12.5)),
+                ]),
+              ),
+              Icon(Icons.chevron_right, color: C.mute),
+            ]),
+          ),
+          const SizedBox(height: 12),
+        ],
 
         // ---------- the four tools ----------
         Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8), child: Text('Work tools', style: TextStyle(color: C.mute, fontWeight: FontWeight.w800, fontSize: 12.5))),

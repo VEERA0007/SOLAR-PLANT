@@ -38,6 +38,10 @@ extra = '''
     </queries>'''
 if 'android.permission.ACCESS_COARSE_LOCATION' not in s:
     s = re.sub(r'(<manifest[^>]*>)', lambda m: m.group(1) + extra, s, count=1)
+# plain http:// to a laptop on the same Wi-Fi (testing only; an https address needs no change)
+if os.environ.get('ALLOW_CLEARTEXT', '').strip().lower() in ('1', 'true', 'yes') and 'usesCleartextTraffic' not in s:
+    s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+    print('cleartext http allowed (ALLOW_CLEARTEXT)')
 open(p, 'w', encoding='utf-8').write(s)
 
 # ---- minSdk 24: secure storage for the portal passwords needs it ----

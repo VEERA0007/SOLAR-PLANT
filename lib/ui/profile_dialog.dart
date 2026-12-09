@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import '../core/accounts.dart';
 import '../core/calc.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
@@ -257,8 +256,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
     final a = s.account;
     final img = photoImage(s.emp.photo);
     final me = a?.designation ?? '';
-    final offLat = kOfficeLat ?? s.emp.officeLat;
-    final offLng = kOfficeLng ?? s.emp.officeLng;
+    final off = s.office;
 
     final details = ListenableBuilder(
       listenable: s.emp,
@@ -284,8 +282,9 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
           icon: Icons.business_outlined,
           title: 'Attendance',
           child: Column(children: [
-            InfoRow('Office location', offLat == null || offLng == null ? 'Not set' : '${offLat.toStringAsFixed(5)}, ${offLng.toStringAsFixed(5)}'),
-            InfoRow('Office radius', '${kOfficeRadiusM.round()} m'),
+            InfoRow('Office', off.label),
+            InfoRow('Office location', '${off.lat.toStringAsFixed(5)}, ${off.lng.toStringAsFixed(5)}'),
+            InfoRow('Office radius', '${off.radiusM.round()} m'),
           ]),
         ),
       ]),
@@ -293,8 +292,8 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
 
     final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
       Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Company hierarchy, top to bottom', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5))),
-      for (var i = 0; i < kHierarchy.length; i++)
-        _HierRow(title: kHierarchy[i], level: i, last: i == kHierarchy.length - 1, you: kHierarchy[i] == me),
+      for (var i = 0; i < s.hierarchy.length; i++)
+        _HierRow(title: s.hierarchy[i].designation, name: s.hierarchy[i].name, level: i, last: i == s.hierarchy.length - 1, you: s.hierarchy[i].designation == me),
     ]);
 
     return _shell(
@@ -335,9 +334,10 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
 
 class _HierRow extends StatelessWidget {
   final String title;
+  final String name;
   final int level;
   final bool last, you;
-  const _HierRow({required this.title, required this.level, required this.last, required this.you});
+  const _HierRow({required this.title, this.name = '', required this.level, required this.last, required this.you});
 
   @override
   Widget build(BuildContext context) {
@@ -357,7 +357,12 @@ class _HierRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(color: you ? c.withValues(alpha: .12) : C.card2, borderRadius: BorderRadius.circular(16), border: Border.all(color: you ? c : C.line)),
             child: Row(children: [
-              Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: you ? c : null))),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: you ? c : null)),
+                  if (name.isNotEmpty) Text(name, style: TextStyle(color: C.mute, fontSize: 12.5)),
+                ]),
+              ),
               Text('L${level + 1}', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
               if (you) ...[const SizedBox(width: 8), const Tag('You', Colors.orange)],
             ]),

@@ -1,12 +1,17 @@
 import 'accounts.dart';
 import 'emp_data.dart';
+import 'phone_auth.dart';
+import 'photo_io.dart';
+import 'server_client.dart';
+import 'sync_service.dart';
 import 'fleet.dart';
 import 'service_data.dart';
 import 'appliance_data.dart';
 import 'backend_service.dart';
-import 'estimator_data.dart' hide kInverterBrands;
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'calc.dart';
 import 'sun.dart';
@@ -15,7 +20,7 @@ import 'geo.dart';
 import 'solar_data.dart';
 import 'tariff.dart';
 export 'store_consts.dart';
-export 'accounts.dart' show UserRole, Account;
+export 'accounts.dart' show UserRole, Account, OfficeInfo, HierarchyRow;
 
 class Site {
   String city, label;
@@ -263,6 +268,22 @@ class AppState extends ChangeNotifier {
   UserRole? role; // null = signed out
   String loginMobile = '';
   final EmpData emp = EmpData();
+
+  // ----- live mode: Firebase SMS sign-in + the laptop server (null / empty in the demo build) -----
+  PhoneAuth? phoneAuth;
+  bool liveConfigured = false; // this build carries Firebase keys
+  String liveError = ''; // why live sign-in could not start
+  String loginNotice = ''; // shown on the sign-in page (for example after being switched off)
+  ServerClient? server;
+  SyncService? syncSvc;
+  Account? _serverAccount;
+  String serverUrl = kServerUrlBaked;
+  OfficeInfo office = kDefaultOffice;
+  List<HierarchyRow> hierarchy = [for (final d in kHierarchy) HierarchyRow(d)];
+  Timer? _syncTimer;
+
+  bool get live => phoneAuth != null;
+
   List<FleetPlant> fleet = [];
   String activePlantId = '';
   bool refreshing = false;
@@ -323,12 +344,34 @@ class AppState extends ChangeNotifier {
       if (uh != null) uscHistory = uh.whereType<Map>().map((e) => UscHistoryItem.fromJson(e.cast<String, dynamic>())).toList();
       final pr = obj('profile');
       if (pr != null) profile = Profile.fromJson(pr);
+      final su = p.getString('server_url');
+      if (su != null && su.isNotEmpty) serverUrl = su;
       final sess = obj('session');
       if (sess != null) {
-        final a = accountFor((sess['mobile'] as String?) ?? '');
-        if (a != null) {
-          role = a.role;
-          loginMobile = a.mobile;
+        if (live) {
+          // a live sign-in is kept only while Firebase still has the person signed in
+          final aj = sess['account'];
+          if (aj is Map && (phoneAuth?.signedIn ?? false)) {
+            final a = Account.fromServer(aj.cast<String, dynamic>());
+            if (a.mobile.length == 10) {
+              _serverAccount = a;
+              role = a.role;
+              loginMobile = a.mobile;
+            }
+          }
+          final oj = obj('office');
+          if (oj != null) office = OfficeInfo.fromJson(oj);
+          final hj = list('hierarchy');
+          if (hj != null) {
+            final rows = hj.whereType<Map>().map((e) => HierarchyRow.fromJson(e.cast<String, dynamic>())).where((r) => r.designation.isNotEmpty).toList();
+            if (rows.isNotEmpty) hierarchy = rows;
+          }
+        } else {
+          final a = accountFor((sess['mobile'] as String?) ?? '');
+          if (a != null) {
+            role = a.role;
+            loginMobile = a.mobile;
+          }
         }
       }
       final fl = list('fleet');
@@ -350,7 +393,12 @@ class AppState extends ChangeNotifier {
     await _loadTariffs();
     _syncDerived();
     loaded = true;
+    if (live && role == UserRole.employee) emp.adoptOwner(loginMobile);
     notifyListeners();
+    if (live && role != null) {
+      unawaited(refreshSession());
+      scheduleSync(seconds: 1);
+    }
   }
 
   Future<void> _loadTariffs() async {
@@ -447,14 +495,20 @@ class AppState extends ChangeNotifier {
 
   bool get isEmployee => role == UserRole.employee;
   bool get isCustomer => role == UserRole.customer;
-  Account? get account => accountFor(loginMobile);
+  Account? get account => live ? _serverAccount : accountFor(loginMobile);
 
   /// Signs in. Customer and employee keep separate data, so nothing is mixed on a shared phone.
   void login(Account a) {
     role = a.role;
     loginMobile = a.mobile;
     tab = 0;
-    _save('session', {'mobile': a.mobile});
+    if (live) {
+      _serverAccount = a;
+      _save('session', {'mobile': a.mobile, 'account': a.toServerJson()});
+      if (a.role == UserRole.employee) emp.adoptOwner(a.mobile);
+    } else {
+      _save('session', {'mobile': a.mobile});
+    }
     if (a.role == UserRole.customer) {
       // The profile is read-only, so the company record is the source for these fields.
       profile.mobile = a.mobile;
@@ -467,14 +521,202 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     refreshInverters();
+    if (live && a.role == UserRole.employee) scheduleSync(seconds: 1);
   }
 
-  void logout() {
+  /// Signs out. In live mode the waiting changes are sent first (when the network allows), because
+  /// they cannot be sent once the Firebase sign-in is gone.
+  Future<void> logout() async {
+    final svc = syncSvc;
+    if (live && role == UserRole.employee && svc != null && emp.pendingCount > 0) {
+      try {
+        await svc.run().timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+    await _signOutNow();
+  }
+
+  /// Signs out at once, with a message for the sign-in page.
+  Future<void> forceLogout(String message) async {
+    loginNotice = message;
+    await _signOutNow();
+  }
+
+  Future<void> _signOutNow() async {
+    _syncTimer?.cancel();
     role = null;
     loginMobile = '';
+    _serverAccount = null;
     tab = 0;
     _p?.remove('session');
+    final a = phoneAuth;
+    if (a != null) {
+      try {
+        await a.signOut();
+      } catch (_) {}
+    }
     notifyListeners();
+  }
+
+  // ----- live mode (Firebase + laptop server) -----
+  /// Connects the live sign-in. Called once by main() before [load].
+  void attachLive(PhoneAuth auth, {http.Client? httpClient}) {
+    phoneAuth = auth;
+    final srv = ServerClient(baseUrl: () => serverUrl, token: ({bool force = false}) => auth.idToken(forceRefresh: force), client: httpClient);
+    server = srv;
+    emp.track = true;
+    final svc = SyncService(
+      emp: emp,
+      server: srv,
+      readPhoto: readPhotoBytes,
+      onOffice: _setOffice,
+      onNotAllowed: (m) => unawaited(forceLogout(m)),
+    );
+    syncSvc = svc;
+    svc.addListener(notifyListeners);
+    emp.onLocalChange = () => scheduleSync();
+  }
+
+  Future<void> setServerUrl(String v) async {
+    serverUrl = normalizeServerUrl(v);
+    _p?.setString('server_url', serverUrl);
+    notifyListeners();
+  }
+
+  void _setOffice(OfficeInfo o) {
+    if (o.lat == office.lat && o.lng == office.lng && o.radiusM == office.radiusM && o.label == office.label) return;
+    office = o;
+    _save('office', o.toJson());
+    notifyListeners();
+  }
+
+  /// Sign-in step 1: send the SMS code.
+  Future<void> liveSendCode(
+    String mobile, {
+    required void Function() onSent,
+    required void Function() onAuto,
+    required void Function(String message) onFailed,
+  }) async {
+    final a = phoneAuth;
+    if (a == null) {
+      onFailed(liveError.isEmpty ? 'Sign-in is not available in this build.' : liveError);
+      return;
+    }
+    await a.sendCode('+91${normalizeMobile(mobile)}', onCodeSent: onSent, onAutoSignedIn: onAuto, onFailed: onFailed);
+  }
+
+  /// Sign-in step 2: check the typed code. Returns an error message, or null when signed in.
+  Future<String?> liveConfirm(String code, UserRole want) async {
+    final a = phoneAuth;
+    if (a == null) return 'Sign-in is not available in this build.';
+    try {
+      await a.confirmCode(code);
+    } on PhoneAuthException catch (e) {
+      return e.message;
+    }
+    return completeLiveLogin(want);
+  }
+
+  /// After Firebase has accepted the code: ask the laptop server who this number is.
+  /// Returns an error message, or null when the person is now signed in.
+  Future<String?> completeLiveLogin(UserRole want) async {
+    final srv = server;
+    final auth = phoneAuth;
+    if (srv == null || auth == null) return 'Sign-in is not available in this build.';
+    try {
+      final j = await srv.session();
+      final u = j['user'];
+      if (u is! Map) return 'The server did not send your record. Is the server address right?';
+      final acc = Account.fromServer(u.cast<String, dynamic>());
+      if (acc.role != want) {
+        await auth.signOut();
+        final isA = acc.role == UserRole.customer ? 'a Customer' : 'an Employee';
+        return 'This number is registered as $isA. Choose ${acc.role == UserRole.customer ? 'Customer' : 'Employee'} above.';
+      }
+      final oj = j['office'];
+      if (oj is Map) {
+        office = OfficeInfo.fromJson(oj.cast<String, dynamic>());
+        _save('office', office.toJson());
+      }
+      _readHierarchy(j['hierarchy']);
+      loginNotice = '';
+      login(acc);
+      return null;
+    } on ServerException catch (e) {
+      try {
+        await auth.signOut();
+      } catch (_) {}
+      return e.message;
+    }
+  }
+
+  void _readHierarchy(Object? h) {
+    if (h is! List) return;
+    final rows = h.whereType<Map>().map((e) => HierarchyRow.fromJson(e.cast<String, dynamic>())).where((r) => r.designation.isNotEmpty).toList();
+    if (rows.isEmpty) return;
+    hierarchy = rows;
+    _save('hierarchy', rows.map((e) => e.toJson()).toList());
+  }
+
+  /// Refreshes the person's record, the office position and the hierarchy from the server.
+  Future<void> refreshSession() async {
+    final srv = server;
+    if (srv == null || role == null) return;
+    try {
+      final j = await srv.session();
+      final u = j['user'];
+      if (u is Map) {
+        final a = Account.fromServer(u.cast<String, dynamic>());
+        if (a.role != role) {
+          await forceLogout('Your account type was changed. Please sign in again.');
+          return;
+        }
+        _serverAccount = a;
+        _save('session', {'mobile': a.mobile, 'account': a.toServerJson()});
+      }
+      final oj = j['office'];
+      if (oj is Map) _setOffice(OfficeInfo.fromJson(oj.cast<String, dynamic>()));
+      _readHierarchy(j['hierarchy']);
+      notifyListeners();
+    } on ServerException catch (e) {
+      if (e.notAllowed) await forceLogout(e.message);
+      // offline or server down: the app keeps working from what is saved on the phone
+    }
+  }
+
+  /// Sends and fetches the employee's records a few seconds from now (changes made together go in one trip).
+  void scheduleSync({int seconds = 3}) {
+    if (!live || role != UserRole.employee) return;
+    _syncTimer?.cancel();
+    _syncTimer = Timer(Duration(seconds: seconds), () => unawaited(syncNow()));
+  }
+
+  Future<bool> syncNow() async {
+    final svc = syncSvc;
+    if (svc == null || !live || role != UserRole.employee) return false;
+    return svc.run();
+  }
+
+  /// A quotation number that is the same on every phone: issued by the server, or a phone-made
+  /// number (marked with the last 4 digits of the mobile) when the server cannot be reached.
+  Future<String> issueQuoteNumber() async {
+    final srv = server;
+    if (live && srv != null) {
+      try {
+        return await srv.quoteNumber();
+      } on ServerException catch (_) {
+        // offline: fall through to a number made on this phone
+      }
+    }
+    final tag = live && loginMobile.length >= 4 ? loginMobile.substring(loginMobile.length - 4) : '';
+    return emp.nextQuoteNumber(tag: tag);
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    syncSvc?.dispose();
+    super.dispose();
   }
 
   // ----- the inverter shown on screen: the customer's own, or the employee's selection -----
@@ -778,6 +1020,14 @@ class AppState extends ChangeNotifier {
     activePlantId = '';
     role = null;
     loginMobile = '';
+    _serverAccount = null;
+    office = kDefaultOffice;
+    hierarchy = [for (final d in kHierarchy) HierarchyRow(d)];
+    serverUrl = kServerUrlBaked;
+    _syncTimer?.cancel();
+    try {
+      await phoneAuth?.signOut();
+    } catch (_) {}
     tab = 0;
     customerSyncError = '';
     await CredStore.delete('pw_customer');
