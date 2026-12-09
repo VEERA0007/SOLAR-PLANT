@@ -134,8 +134,8 @@ Widget _app(AppState s, Widget home) => RepaintBoundary(
     );
 
 /// Lets the stand-in server answer: each request needs a few turns of the event loop.
-Future<void> _loaded(WidgetTester t) async {
-  for (var i = 0; i < 10; i++) {
+Future<void> _loaded(WidgetTester t, [int turns = 10]) async {
+  for (var i = 0; i < turns; i++) {
     await t.pump(const Duration(milliseconds: 100));
   }
 }
@@ -170,7 +170,7 @@ void main() {
     await _shot(t, 'live-login');
 
     await t.tap(find.text('Employee').first);
-    await t.pump();
+    await _loaded(t); // lets the chip finish its colour change before the picture
     await t.enterText(find.byType(TextField).first, '95333 34645');
     await t.tap(find.text('Send code'));
     await t.pump();
@@ -250,10 +250,10 @@ void main() {
     expect(find.textContaining('Change office'), findsNothing);
     await _shot(t, 'live-attendance');
     await t.tap(find.text('Leaves').last);
-    await t.pump(const Duration(milliseconds: 400));
+    await _loaded(t, 5); // stays under the 3 s the phone waits before it syncs
     await _shot(t, 'live-leaves');
     await t.tap(find.text('Tour Bills').last);
-    await t.pump(const Duration(milliseconds: 400));
+    await _loaded(t, 5);
     await _shot(t, 'live-tours');
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
