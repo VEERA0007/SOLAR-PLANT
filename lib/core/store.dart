@@ -8,7 +8,6 @@ import 'fleet.dart';
 import 'service_data.dart';
 import 'appliance_data.dart';
 import 'backend_service.dart';
-import 'estimator_data.dart' hide kInverterBrands;
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';

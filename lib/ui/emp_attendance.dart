@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import '../core/accounts.dart';
 import '../core/attendance_logic.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
