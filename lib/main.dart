@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'core/firebase_phone_auth.dart';
 import 'core/i18n.dart';
+import 'core/phone_auth.dart';
 import 'core/store.dart';
 import 'core/update.dart';
 import 'ui/appliance_page.dart';
@@ -18,11 +21,27 @@ import 'ui/update_dialog.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SunScenePainter.preload();
-  runApp(const SolarApp());
+  // A live build carries the Firebase keys (GitHub secrets). Without them this is the demo build.
+  final liveBuild = kFirebaseConfigured && !kIsWeb;
+  PhoneAuth? auth;
+  var liveError = '';
+  if (liveBuild) {
+    try {
+      await FirebasePhoneAuth.init();
+      auth = FirebasePhoneAuth();
+    } catch (e) {
+      liveError = '$e';
+    }
+  }
+  runApp(SolarApp(phoneAuth: auth, liveConfigured: liveBuild, liveError: liveError));
 }
 
 class SolarApp extends StatefulWidget {
-  const SolarApp({super.key});
+  /// Firebase phone sign-in (live build). Null in the demo build and in tests.
+  final PhoneAuth? phoneAuth;
+  final bool liveConfigured;
+  final String liveError;
+  const SolarApp({super.key, this.phoneAuth, this.liveConfigured = false, this.liveError = ''});
   @override
   State<SolarApp> createState() => _SolarAppState();
 }
@@ -33,12 +52,17 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
   final AppState state = AppState();
   Timer? _clock;
   Timer? _live;
+  Timer? _syncTick;
   final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    state.liveConfigured = widget.liveConfigured;
+    state.liveError = widget.liveError;
+    final auth = widget.phoneAuth;
+    if (auth != null) state.attachLive(auth);
     state.load().then((_) async {
       _autoUpdateCheck();
       await state.sync();
@@ -51,6 +75,8 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     });
     // live inverter values: a fresh portal read about every 10 minutes while the app is open
     _live = Timer.periodic(const Duration(minutes: 5), (_) => state.refreshInverters());
+    // shared records (attendance, leaves, bills, leads, quotations) are exchanged with the office server
+    _syncTick = Timer.periodic(const Duration(minutes: 2), (_) => state.syncNow());
   }
 
   Future<void> _autoUpdateCheck() async {
@@ -69,6 +95,10 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState st) {
     if (st != AppLifecycleState.resumed) return;
     state.refreshInverters();
+    if (state.live && state.role != null) {
+      unawaited(state.refreshSession());
+      unawaited(state.syncNow());
+    }
     if (DateTime.now().difference(_lastCheck) > const Duration(minutes: 20)) _autoUpdateCheck();
   }
 
@@ -77,6 +107,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     _live?.cancel();
+    _syncTick?.cancel();
     state.dispose();
     super.dispose();
   }

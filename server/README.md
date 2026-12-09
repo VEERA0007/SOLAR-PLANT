@@ -1,0 +1,95 @@
+# Solar Plant laptop server
+
+One small program that runs on the office laptop. The phones talk to it; it keeps the company's
+data in plain files on the laptop's own storage (and copies them to a second drive).
+
+- **No database software and no `npm install`.** It uses only what comes with Node.js 20.9 or newer.
+- **Firebase does the sign-in** (SMS code to the mobile number). The server checks Firebase's
+  signed token itself, so nobody can pretend to be someone else.
+- **The laptop's company list decides who may use the app** and whether they are a customer,
+  an employee, or a manager who approves leaves and tour bills.
+- **The office location is set here, once.** Employees cannot change it.
+
+```
+Phone app  --(Firebase SMS code)-->  Firebase
+    |
+    '--(Firebase token, HTTPS)--->  Laptop server  --->  data folder  --->  backup folder
+                                       |
+                                       '--> admin page (http://localhost:3000/admin)
+```
+
+## Start it
+
+1. Install **Node.js LTS** (https://nodejs.org).
+2. In this folder copy `.env.example` to `.env` and set at least `FIREBASE_PROJECT_ID`
+   (Firebase console > Project settings > Project ID). Optional but recommended:
+   `SOLAR_DATA_DIR` (where the data lives) and `SOLAR_BACKUP_DIR` (a second drive).
+3. Windows: double-click `scripts/start-solar-server.bat`.
+   Mac / Linux: `scripts/start-solar-server.sh`. (Or: `node server.mjs`.)
+4. Open `http://localhost:3000/admin`. The first time, choose the admin password.
+
+The window prints the address for phones on the same Wi-Fi (for example `http://192.168.1.20:3000`).
+For phones elsewhere you need an internet address, see **Reaching the laptop from outside**.
+
+## The admin page (only works on the laptop or its own Wi-Fi)
+
+| Tab | What it is for |
+|---|---|
+| Overview | Counts, the office position in use, data and backup folders, free disk space |
+| People | Add / edit / block customers and employees by mobile number. Tick **Manager** for people who approve leaves and bills |
+| Office location | The one office position and radius (default 50 m). Paste the coordinates copied from Google Maps |
+| Approvals | Leave requests and tour bills waiting (managers can also do this in the app) |
+| Attendance | Who checked in on any day, in office or field, distance, and the live photo |
+| Hierarchy | The reporting ladder employees see in their profile |
+| Backup and import | Take a snapshot now; import the old TypeScript app's `local-solar-directory.json` |
+
+Only mobile numbers on the People list can sign in. A number that is not listed gets
+"This mobile number is not registered".
+
+The admin page refuses requests that arrive through a proxy or tunnel, so using the app over the
+internet does **not** expose it. (Setting `ADMIN_ALLOW_REMOTE=1` turns that off; do not.)
+
+## Where the data is
+
+```
+<SOLAR_DATA_DIR>/directory.json          people, office, hierarchy, admin password hash, quote counters
+<SOLAR_DATA_DIR>/records/<mobile>.json   one employee's attendance, leaves, tour bills, leads, quotations
+<SOLAR_DATA_DIR>/photos/<mobile>/...     check-in photos and profile photos
+<SOLAR_BACKUP_DIR>/...                   the same files, copied after every save
+<SOLAR_BACKUP_DIR>/snapshots/...         a dated copy of everything, every day (last 14 kept)
+```
+
+Files are written to a temporary name and renamed, so a power cut cannot leave a half-written file.
+If a file is ever damaged, it is moved aside as `*.damaged-...` and the server carries on.
+
+**To restore**: stop the server, copy a snapshot folder's contents over the data folder, start again.
+
+## What is checked on the server (not on the phone)
+
+- The Firebase token (signature, expiry, project, issuer) on every request.
+- The check-in distance to the office is **calculated again on the server**; a phone cannot claim "in office".
+- Attendance cannot be edited or deleted after it is saved, except adding the check-out once.
+- A leave can only be cancelled by its owner while Pending; a bill can only be deleted while Submitted.
+- Only managers can approve, and nobody can approve their own request.
+- Photos must really be images (JPEG / PNG / WebP) and under 3 MB.
+- Request size limits and per-IP / per-user rate limits.
+
+## Reaching the laptop from outside the office
+
+Phones on the office Wi-Fi can use `http://<laptop LAN address>:3000` (the Android build must be
+made with the `ALLOW_CLEARTEXT` variable, see the go-live guide). For field staff you need a
+secure internet address that points at this laptop. Easiest, no router changes:
+
+- **Tailscale Funnel** (free): install Tailscale, then `tailscale funnel 3000`. You get
+  `https://<laptop>.<tailnet>.ts.net`.
+- **Cloudflare Tunnel** (free, needs a domain): `cloudflared tunnel --url http://localhost:3000`.
+
+Use that `https://` address as `SERVER_URL` when building the app. The laptop must be on, awake
+and online while people use the app. (Settings > Power: never sleep while plugged in.)
+
+## Tests
+
+```
+cd server
+node --test
+```

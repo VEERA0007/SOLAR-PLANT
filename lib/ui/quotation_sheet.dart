@@ -108,7 +108,15 @@ class _QuotationSheetState extends State<_QuotationSheet> {
 
   Future<void> _go(bool word) async {
     if (!_check()) return;
-    if (q.quoteNumber.isEmpty) q.quoteNumber = s.emp.nextQuoteNumber();
+    if (q.quoteNumber.isEmpty) {
+      setState(() {
+        busy = true;
+        msg = 'Getting the quotation number...';
+        msgErr = false;
+      });
+      q.quoteNumber = await s.issueQuoteNumber();
+      if (!mounted) return;
+    }
     final quote = Quotation.build(q);
     setState(() {
       busy = true;

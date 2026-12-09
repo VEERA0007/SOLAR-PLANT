@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/accounts.dart';
+import '../core/server_client.dart';
 import '../core/store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -29,8 +30,101 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   String get _roleName => role == UserRole.customer ? 'Customer' : 'Employee';
+  AppState get s => widget.state;
+  bool get _live => s.live;
+
+  /// Live build: Firebase sends an SMS code to the number.
+  Future<void> _sendCode() async {
+    final m = normalizeMobile(mobile.text);
+    if (m.length != 10) {
+      setState(() => error = 'Enter your 10-digit mobile number.');
+      return;
+    }
+    if (normalizeServerUrl(s.serverUrl).isEmpty) {
+      setState(() => error = 'Set the server address first (tap "Server" below).');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = '';
+      s.loginNotice = '';
+    });
+    await s.liveSendCode(
+      m,
+      onSent: () {
+        if (!mounted) return;
+        setState(() {
+          busy = false;
+          otpStep = true;
+          otp.clear();
+        });
+      },
+      onAuto: () async {
+        // the phone read the SMS by itself
+        final err = await s.completeLiveLogin(role);
+        if (mounted && err != null) setState(() {
+          busy = false;
+          error = err;
+        });
+      },
+      onFailed: (msg) {
+        if (!mounted) return;
+        setState(() {
+          busy = false;
+          error = msg;
+        });
+      },
+    );
+  }
+
+  Future<void> _verifyLive() async {
+    if (otp.text.trim().length < 6) {
+      setState(() => error = 'Type the 6-digit code from the SMS.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    final err = await s.liveConfirm(otp.text, role);
+    if (mounted && err != null) {
+      setState(() {
+        busy = false;
+        error = err;
+      });
+    }
+  }
+
+  Future<void> _editServer() async {
+    final c = TextEditingController(text: s.serverUrl);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Server address'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(controller: c, autofocus: true, keyboardType: TextInputType.url, decoration: plainField().copyWith(hintText: 'https://solar.example.com')),
+          const SizedBox(height: 8),
+          Text('The address of the company laptop server, given by the office.', style: TextStyle(color: C.mute, fontSize: 12.5)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    final v = c.text;
+    c.dispose();
+    if (ok == true) {
+      await s.setServerUrl(v);
+      if (mounted) setState(() => error = '');
+    }
+  }
 
   void _continue() {
+    if (_live) {
+      _sendCode();
+      return;
+    }
     final m = normalizeMobile(mobile.text);
     if (m.length != 10) {
       setState(() => error = 'Enter your 10-digit mobile number.');
@@ -53,6 +147,10 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _verify() {
+    if (_live) {
+      _verifyLive();
+      return;
+    }
     final a = verifyLogin(mobile.text, otp.text);
     if (a == null || a.role != role) {
       setState(() => error = 'That OTP is not correct. Please try again.');
@@ -145,17 +243,33 @@ class _LoginPageState extends State<LoginPage> {
                         onSubmitted: (_) => _verify(),
                         decoration: plainField(),
                       ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: () => setState(() {
-                            otpStep = false;
-                            error = '';
-                          }),
+                      Row(children: [
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() {
+                                    otpStep = false;
+                                    error = '';
+                                  }),
                           child: const Text('Change number'),
                         ),
-                      ),
+                        if (_live) TextButton(onPressed: busy ? null : _sendCode, child: const Text('Resend code')),
+                      ]),
                     ],
+                    if (s.liveConfigured && !s.live)
+                      Container(
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(color: C.red.withValues(alpha: .1), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.red.withValues(alpha: .45))),
+                        child: Text('Sign-in could not start in this build. ${s.liveError}', style: TextStyle(color: C.red, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    if (s.loginNotice.isNotEmpty && error.isEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(color: C.amber.withValues(alpha: .12), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.amber.withValues(alpha: .5))),
+                        child: Text(s.loginNotice, style: TextStyle(color: C.text, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
                     if (error.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 10),
@@ -176,7 +290,9 @@ class _LoginPageState extends State<LoginPage> {
                         minimumSize: const Size.fromHeight(52),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                       ),
-                      child: Text(otpStep ? 'Verify & sign in as $_roleName' : 'Continue', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      child: busy && _live
+                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                          : Text(otpStep ? 'Verify & sign in as $_roleName' : (_live ? 'Send code' : 'Continue'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
                     const SizedBox(height: 14),
                     Row(children: [
@@ -206,6 +322,12 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 6),
                     Text('Coming soon', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+                    if (_live)
+                      TextButton.icon(
+                        onPressed: busy ? null : _editServer,
+                        icon: const Icon(Icons.dns_outlined, size: 16),
+                        label: Text(s.serverUrl.isEmpty ? 'Server: not set' : 'Server: ${s.serverUrl}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
                   ]),
                 ),
               ]),

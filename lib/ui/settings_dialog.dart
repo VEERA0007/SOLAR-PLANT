@@ -5,6 +5,7 @@ import '../core/i18n.dart';
 import '../core/store.dart';
 import '../core/update.dart';
 import 'om_alerts.dart';
+import 'server_card.dart';
 import 'update_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -154,6 +155,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             ),
           ]),
         ),
+        ServerCard(state: s),
         SectionCard(
           icon: Icons.language,
           title: t('select_language'),
@@ -511,7 +513,9 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Sign out?'),
-        content: const Text('You will need your mobile number and OTP to sign in again. Saved data stays on this phone.'),
+        content: Text(s.live
+            ? 'You will need your mobile number and an SMS code to sign in again.${s.emp.pendingCount > 0 ? ' ${s.emp.pendingCount} change(s) not yet sent will be sent first.' : ''}'
+            : 'You will need your mobile number and OTP to sign in again. Saved data stays on this phone.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('cancel'))),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),

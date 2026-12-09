@@ -1,0 +1,12 @@
+{
+  "name": "solar-plant-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Laptop server for the Solar Plant app: Firebase sign-in check, employee directory, shared records, backups. No npm packages needed.",
+  "type": "module",
+  "engines": { "node": ">=20.9.0" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}
