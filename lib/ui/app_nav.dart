@@ -178,7 +178,8 @@ class _Item extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 220),
-                  style: TextStyle(fontSize: fontSize, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: color),
+                  // Built on the ambient style so the app's font carries through the animation.
+                  style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: color),
                   child: Text(item.label, maxLines: 1, textScaler: TextScaler.noScaling),
                 ),
               ),
