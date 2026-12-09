@@ -133,6 +133,13 @@ Widget _app(AppState s, Widget home) => RepaintBoundary(
       ),
     );
 
+/// Lets the stand-in server answer: each request needs a few turns of the event loop.
+Future<void> _loaded(WidgetTester t) async {
+  for (var i = 0; i < 10; i++) {
+    await t.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void _phone(WidgetTester t, [Size size = const Size(412, 915)]) {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -259,7 +266,7 @@ void main() {
     _phone(t);
     await t.pumpWidget(_app(s, ApprovalsPage(state: s)));
     await t.pump();
-    await t.pump(const Duration(milliseconds: 300));
+    await _loaded(t);
     expect(t.takeException(), isNull);
     expect(find.text('Anil Kumar'), findsOneWidget);
     expect(find.text('Sita Devi'), findsOneWidget);
@@ -267,15 +274,13 @@ void main() {
     await _shot(t, 'live-approvals-leaves');
 
     await t.tap(find.text('Tour bills').last);
-    await t.pump(const Duration(milliseconds: 400));
-    await t.pump(const Duration(milliseconds: 300));
+    await _loaded(t);
     expect(find.text('Mark reimbursed'), findsOneWidget);
     expect(find.textContaining('1850'), findsOneWidget);
     await _shot(t, 'live-approvals-tours');
 
     await t.tap(find.text('Team today').last);
-    await t.pump(const Duration(milliseconds: 400));
-    await t.pump(const Duration(milliseconds: 300));
+    await _loaded(t);
     expect(find.text('Office'), findsWidgets);
     expect(find.text('Field'), findsWidgets);
     await _shot(t, 'live-approvals-team');
