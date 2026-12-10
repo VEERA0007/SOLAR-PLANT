@@ -20,6 +20,9 @@ Color qualityColor(Quality q) => switch (q) {
 /// "±8 m" for a reading, "±1.2 km" when the phone is only giving a rough area.
 String accuracyText(double m) => m >= 1000 ? '±${(m / 1000).toStringAsFixed(1)} km' : '±${m < 10 ? m.toStringAsFixed(1) : m.round().toString()} m';
 
+/// Soft drop shadow for the floating buttons and the panel.
+const _lift = [BoxShadow(color: Color(0x38000000), blurRadius: 12, offset: Offset(0, 3))];
+
 String ageText(int? s) => s == null ? '' : (s < 2 ? 'Updated just now' : (s < 90 ? 'Updated $s s ago' : 'Updated ${s ~/ 60} min ago'));
 
 /// Shows where the phone is, live: the position on a map with its accuracy circle, the street address,
@@ -98,11 +101,13 @@ class _LiveLocationPageState extends State<LiveLocationPage> with WidgetsBinding
 
   Widget _roundBtn(IconData icon, VoidCallback onTap, {Color? color, String? tip}) => Tooltip(
         message: tip ?? '',
-        child: Material(
-          color: C.card,
-          elevation: 3,
-          shape: const CircleBorder(),
-          child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 44, height: 44, child: Icon(icon, color: color ?? C.text, size: 22))),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: _lift),
+          child: Material(
+            color: C.card,
+            shape: const CircleBorder(),
+            child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 44, height: 44, child: Icon(icon, color: color ?? C.text, size: 22))),
+          ),
         ),
       );
 
@@ -228,9 +233,10 @@ class _InfoPanel extends StatelessWidget {
     final f = loc.fix;
     final a = f == null ? null : (loc.address ?? (loc.addressTried && !loc.addressLoading ? coordinateAddress(f.lat, f.lng) : null));
     final q = f == null ? null : qualityOf(f.accuracy);
-    return Material(
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: _lift),
+      child: Material(
       color: C.card,
-      elevation: 6,
       borderRadius: BorderRadius.circular(22),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -303,6 +309,7 @@ class _InfoPanel extends StatelessWidget {
             ]),
           ],
         ]),
+      ),
       ),
     );
   }
