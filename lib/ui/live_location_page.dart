@@ -57,7 +57,10 @@ class _LiveLocationPageState extends State<LiveLocationPage> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     loc.addListener(_onLoc);
-    loc.start();
+    // after this frame, so screens listening to the same object (the welcome card) are not told mid-build
+    Future.microtask(() {
+      if (mounted) loc.start();
+    });
   }
 
   @override

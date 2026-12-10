@@ -330,7 +330,7 @@ void main() {
             ]),
           ]),
         );
-    _phone(t, const Size(412, 330));
+    _phone(t, const Size(412, 440));
     await t.pumpWidget(RepaintBoundary(
       key: _key,
       child: MaterialApp(

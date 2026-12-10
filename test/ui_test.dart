@@ -131,7 +131,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(Harness(s));
       await t.pump(const Duration(seconds: 1));
-      await t.tap(find.text('Estimator').last);
+      await t.tap(find.byTooltip('Estimator'));
       await t.pump(const Duration(seconds: 1));
       await t.pump(const Duration(milliseconds: 400)); // the tab change animates over 280 ms and starts on the first frame
       expect(t.takeException(), isNull);

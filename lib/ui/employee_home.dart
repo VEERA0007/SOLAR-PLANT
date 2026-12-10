@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/fleet.dart';
@@ -49,7 +50,15 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
   }
 
   void _onLoc() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // a screen opened on top may start the GPS while the framework is still building: redraw right after
+    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   @override
@@ -418,7 +427,6 @@ class _LocationRow extends StatelessWidget {
       switch (loc.state) {
         case LocState.starting:
         case LocState.tracking:
-        case LocState.idle:
           text = 'Finding your location…';
           busy = true;
         case LocState.serviceOff:
@@ -440,7 +448,7 @@ class _LocationRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
           child: Row(children: [
-            busy ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ink)) : Icon(Icons.location_on, size: 18, color: ink),
+            Icon(busy ? Icons.location_searching : Icons.location_on, size: 18, color: ink),
             const SizedBox(width: 8),
             Expanded(child: Text(text, key: const ValueKey('header-address'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13, height: 1.25))),
             if (f != null) ...[
