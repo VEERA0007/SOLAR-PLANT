@@ -26,7 +26,8 @@ dependencies:
   permission_handler: ^11.3.1
   archive: ^3.6.1
   intl: ^0.19.0
-  material_symbols_icons: ^4.2960.0
+  tabler_icons_plus: ^3.44.0
+  geocoding: ^5.0.0
   flutter_secure_storage: ^9.2.2
   firebase_core: ^4.0.0
   firebase_auth: ^6.0.0

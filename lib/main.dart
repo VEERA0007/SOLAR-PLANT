@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
+import 'package:tabler_icons_plus/tabler_icons_plus.dart';
 import 'core/firebase_phone_auth.dart';
 import 'core/i18n.dart';
 import 'core/phone_auth.dart';
@@ -154,13 +154,13 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  // Material Symbols (rounded): the current Google icon family. The picked tab fills in.
+  // Tabler line icons: one stroke weight and rounded ends across the whole bar.
   static const _icons = <int, IconData>{
-    0: Symbols.home_rounded,
-    1: Symbols.calculate_rounded,
-    2: Symbols.kitchen_rounded,
-    3: Symbols.bolt_rounded,
-    4: Symbols.home_repair_service_rounded,
+    0: TablerIcons.home,
+    1: TablerIcons.calculator,
+    2: TablerIcons.fridge,
+    3: TablerIcons.bolt,
+    4: TablerIcons.tool,
   };
   static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
 

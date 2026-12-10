@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/fleet.dart';
+import '../core/live_location.dart';
 import '../core/store.dart';
 import 'emp_approvals.dart';
 import 'emp_attendance.dart';
 import 'emp_leads.dart';
 import 'emp_quick_estimate.dart';
+import 'brand.dart';
 import 'emp_quotation.dart';
+import 'live_location_page.dart';
 import 'om_alerts.dart';
 import 'photo.dart';
 import 'profile_dialog.dart';
@@ -18,14 +21,18 @@ import 'theme.dart';
 /// Home for signed-in employees: a work dashboard with the four everyday tools and the inverter fleet.
 class EmployeeHomePage extends StatefulWidget {
   final AppState state;
-  const EmployeeHomePage({super.key, required this.state});
+
+  /// The phone's live position and address for the welcome card. Tests pass a fake one.
+  final LiveLocation? location;
+  const EmployeeHomePage({super.key, required this.state, this.location});
   @override
   State<EmployeeHomePage> createState() => _EmployeeHomePageState();
 }
 
 class _EmployeeHomePageState extends State<EmployeeHomePage> {
-  Timer? _tick;
+  Timer? _tick, _locTick;
   DateTime _now = DateTime.now();
+  late final LiveLocation _loc = widget.location ?? LiveLocation();
 
   AppState get s => widget.state;
 
@@ -35,13 +42,26 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
     _tick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
+    _loc.addListener(_onLoc);
+    _loc.refreshOnce();
+    // keeps the address on the card up to date while the app stays open
+    _locTick = Timer.periodic(const Duration(minutes: 5), (_) => _loc.refreshOnce());
+  }
+
+  void _onLoc() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _tick?.cancel();
+    _locTick?.cancel();
+    _loc.removeListener(_onLoc);
+    if (widget.location == null) _loc.dispose();
     super.dispose();
   }
+
+  void _openMap() => _go(LiveLocationPage(state: s, location: _loc));
 
   String get _greeting {
     final h = _now.hour;
@@ -50,10 +70,10 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
 
   void _go(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
-  Widget _roundBtn(IconData icon, VoidCallback onTap, {Color? color}) => Material(
-        color: Colors.white.withValues(alpha: .16),
+  Widget _roundBtn(IconData icon, VoidCallback onTap, Color ink) => Material(
+        color: ink.withValues(alpha: .12),
         shape: const CircleBorder(),
-        child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 40, height: 40, child: Icon(icon, color: color ?? Colors.white, size: 21))),
+        child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 40, height: 40, child: Icon(icon, color: ink, size: 21))),
       );
 
   @override
@@ -70,6 +90,8 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       return d.year == _now.year && d.month == _now.month;
     }).length;
     final dark = C.dark;
+    // dark ink on the light yellow-green card, white on the deeper dark-mode one
+    final ink = dark ? Colors.white : kBrandInk;
 
     // fleet snapshot
     final plants = s.fleet;
@@ -89,13 +111,13 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       children: [
         // ---------- header ----------
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: dark ? const [Color(0xFF9A3412), Color(0xFF1D4ED8)] : const [Color(0xFFEA580C), Color(0xFF2563EB)],
+              colors: dark ? const [Color(0xFF8A6508), Color(0xFF14532D)] : const [kBrandYellow, kBrandGreen],
             ),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -104,32 +126,31 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
                 onTap: () => showProfileDialog(context, s),
                 child: CircleAvatar(
                   radius: 28,
-                  backgroundColor: Colors.white.withValues(alpha: .25),
+                  backgroundColor: ink.withValues(alpha: .18),
                   backgroundImage: img,
-                  child: img == null ? const Icon(Icons.person, color: Colors.white, size: 30) : null,
+                  child: img == null ? Icon(Icons.person, color: ink, size: 30) : null,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_greeting, style: TextStyle(color: Colors.white.withValues(alpha: .85), fontSize: 13)),
-                  Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
-                  if (acc != null && acc.name.isNotEmpty) Text(acc.designation, style: TextStyle(color: Colors.white.withValues(alpha: .85), fontSize: 12.5)),
+                  Text(_greeting, style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 13)),
+                  Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontSize: 21, fontWeight: FontWeight.w800)),
+                  if (acc != null && acc.name.isNotEmpty) Text(acc.designation, style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 12.5)),
                 ]),
               ),
-              _roundBtn(dark ? Icons.wb_sunny_outlined : Icons.nightlight_outlined, () => s.setDark(!dark)),
+              _roundBtn(dark ? Icons.wb_sunny_outlined : Icons.nightlight_outlined, () => s.setDark(!dark), ink),
               const SizedBox(width: 6),
-              _roundBtn(Icons.settings_outlined, () => showSettingsDialog(context, s)),
+              _roundBtn(Icons.settings_outlined, () => showSettingsDialog(context, s), ink),
             ]),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Row(children: [
-              Icon(Icons.calendar_today_outlined, size: 15, color: Colors.white.withValues(alpha: .85)),
+              Icon(Icons.calendar_today_outlined, size: 15, color: ink.withValues(alpha: .85)),
               const SizedBox(width: 6),
-              Expanded(child: Text('${dateText(_now)} · ${clockText(_now.millisecondsSinceEpoch)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5))),
-              Icon(Icons.location_on, size: 15, color: Colors.white.withValues(alpha: .85)),
-              const SizedBox(width: 4),
-              Flexible(child: Text(s.site.city, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+              Expanded(child: LiveClock(style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13.5))),
             ]),
+            const SizedBox(height: 8),
+            _LocationRow(loc: _loc, fallbackCity: s.site.city, ink: ink, onTap: _openMap),
           ]),
         ),
         const SizedBox(height: 12),
@@ -335,6 +356,102 @@ class _Tool extends StatelessWidget {
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 12)),
             const SizedBox(height: 4),
             Text(stat, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The date and the time with seconds. It ticks on its own, so only this text redraws each second.
+class LiveClock extends StatefulWidget {
+  final TextStyle style;
+  const LiveClock({super.key, required this.style});
+  @override
+  State<LiveClock> createState() => _LiveClockState();
+}
+
+class _LiveClockState extends State<LiveClock> {
+  Timer? _t;
+  late DateTime _n = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    // checks four times a second and redraws only when the second changes, so it never lags or skips
+    _t = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      final n = DateTime.now();
+      if (mounted && n.second != _n.second) setState(() => _n = n);
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text('${dateText(_n)} · ${clockSecText(_n.millisecondsSinceEpoch)}', key: const ValueKey('clock'), maxLines: 1, overflow: TextOverflow.ellipsis, style: widget.style);
+}
+
+/// The street address on the welcome card. Tapping it opens the live map.
+class _LocationRow extends StatelessWidget {
+  final LiveLocation loc;
+  final String fallbackCity;
+  final Color ink;
+  final VoidCallback onTap;
+  const _LocationRow({required this.loc, required this.fallbackCity, required this.ink, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final f = loc.fix;
+    final a = loc.address;
+    String text;
+    var busy = false;
+    if (f != null && a != null) {
+      text = a.line;
+    } else if (f != null) {
+      text = 'Finding your street address…';
+      busy = true;
+    } else {
+      switch (loc.state) {
+        case LocState.starting:
+        case LocState.tracking:
+        case LocState.idle:
+          text = 'Finding your location…';
+          busy = true;
+        case LocState.serviceOff:
+          text = 'Location is off. Tap to open the map';
+        case LocState.denied:
+        case LocState.deniedForever:
+          text = 'Location permission needed. Tap to open the map';
+        default:
+          text = fallbackCity.isEmpty ? 'Tap to open the live map' : '$fallbackCity · tap to open the live map';
+      }
+    }
+    return Material(
+      color: ink.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('location-row'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
+          child: Row(children: [
+            busy ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ink)) : Icon(Icons.location_on, size: 18, color: ink),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, key: const ValueKey('header-address'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13, height: 1.25))),
+            if (f != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(color: ink.withValues(alpha: .14), borderRadius: BorderRadius.circular(10)),
+                child: Text(accuracyText(f.accuracy), key: const ValueKey('header-accuracy'), style: TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 11.5)),
+              ),
+            ],
+            Icon(Icons.chevron_right, size: 20, color: ink.withValues(alpha: .8)),
           ]),
         ),
       ),
