@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'core/firebase_phone_auth.dart';
 import 'core/i18n.dart';
 import 'core/phone_auth.dart';
@@ -153,13 +154,13 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  // Outline when idle, filled when picked. Tab numbers stay fixed (see AppState.visibleTabs).
-  static const _icons = <int, (IconData, IconData)>{
-    0: (Icons.home_outlined, Icons.home_rounded),
-    1: (Icons.request_quote_outlined, Icons.request_quote),
-    2: (Icons.devices_other_outlined, Icons.devices_other),
-    3: (Icons.solar_power_outlined, Icons.solar_power),
-    4: (Icons.handyman_outlined, Icons.handyman),
+  // Material Symbols (rounded): the current Google icon family. The picked tab fills in.
+  static const _icons = <int, IconData>{
+    0: Symbols.home_rounded,
+    1: Symbols.calculate_rounded,
+    2: Symbols.kitchen_rounded,
+    3: Symbols.bolt_rounded,
+    4: Symbols.home_repair_service_rounded,
   };
   static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
 
@@ -210,7 +211,7 @@ class _ShellState extends State<Shell> {
           bottomNavigationBar: AppNavBar(
             index: idx,
             onTap: (i) => state.setTab(vis[i]),
-            items: [for (final i in vis) NavItem(_icons[i]!.$1, _icons[i]!.$2, tr(state.lang, _keys[i]!))],
+            items: [for (final i in vis) NavItem(_icons[i]!, tr(state.lang, _keys[i]!))],
           ),
         );
       },
