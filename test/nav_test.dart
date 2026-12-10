@@ -151,17 +151,17 @@ void main() {
   testWidgets('picked tab fills its icon in, the others stay outline', (t) async {
     final s = await _signedIn(t, UserRole.employee);
     expect(_fill(t, Symbols.home_rounded), 1);
-    expect(_fill(t, Symbols.solar_power_rounded), 0);
+    expect(_fill(t, Symbols.bolt_rounded), 0);
     await t.tap(_barText('Inverter'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
     await t.pump(const Duration(milliseconds: 140));
     // half way: the old icon is part way to outline and the new one part way to filled
     expect(_fill(t, Symbols.home_rounded), allOf(greaterThan(0), lessThan(1)));
-    expect(_fill(t, Symbols.solar_power_rounded), allOf(greaterThan(0), lessThan(1)));
+    expect(_fill(t, Symbols.bolt_rounded), allOf(greaterThan(0), lessThan(1)));
     await t.pump(const Duration(milliseconds: 400));
     expect(s.tab, 3);
-    expect(_fill(t, Symbols.solar_power_rounded), 1);
+    expect(_fill(t, Symbols.bolt_rounded), 1);
     expect(_fill(t, Symbols.home_rounded), 0);
     await _shot(t, 'nav-inverter-selected');
     await t.pumpWidget(const SizedBox());
@@ -234,7 +234,7 @@ void main() {
   testWidgets('icon sheet: the old set next to the new set', (t) async {
     const labels = ['Home', 'Inverter', 'Estimator', 'Appliance', 'Service'];
     const before = [Icons.home_outlined, Icons.solar_power_outlined, Icons.request_quote_outlined, Icons.devices_other_outlined, Icons.handyman_outlined];
-    const now = [Symbols.home_rounded, Symbols.solar_power_rounded, Symbols.calculate_rounded, Symbols.electric_meter_rounded, Symbols.home_repair_service_rounded];
+    const now = [Symbols.home_rounded, Symbols.bolt_rounded, Symbols.calculate_rounded, Symbols.kitchen_rounded, Symbols.home_repair_service_rounded];
     Widget row(String title, String note, List<Widget> icons) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

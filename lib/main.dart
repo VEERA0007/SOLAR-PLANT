@@ -158,8 +158,8 @@ class _ShellState extends State<Shell> {
   static const _icons = <int, IconData>{
     0: Symbols.home_rounded,
     1: Symbols.calculate_rounded,
-    2: Symbols.electric_meter_rounded,
-    3: Symbols.solar_power_rounded,
+    2: Symbols.kitchen_rounded,
+    3: Symbols.bolt_rounded,
     4: Symbols.home_repair_service_rounded,
   };
   static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
