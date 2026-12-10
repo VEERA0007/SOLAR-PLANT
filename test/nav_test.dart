@@ -36,7 +36,8 @@ Future<void> _loadIconFont() async {
     final fonts = Directory.fromUri(root.resolve('lib/')).listSync(recursive: true).whereType<File>().where((f) => f.path.toLowerCase().endsWith('.ttf')).toList();
     debugPrint('icon font files: ${[for (final f in fonts) f.path.split('/').last]}');
     if (fonts.isEmpty) return;
-    final pick = fonts.firstWhere((f) => f.path.toLowerCase().contains('tabler'), orElse: () => fonts.first);
+    // the package ships an outline font and a filled one; the icons used here are the outline set
+    final pick = fonts.firstWhere((f) => !f.path.toLowerCase().contains('filled'), orElse: () => fonts.first);
     final loader = FontLoader('packages/${TablerIcons.home.fontPackage}/${TablerIcons.home.fontFamily}');
     loader.addFont(Future.value(ByteData.view(Uint8List.fromList(pick.readAsBytesSync()).buffer)));
     await loader.load();

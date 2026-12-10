@@ -338,6 +338,7 @@ void main() {
       expect(find.byType(CircleLayer), findsOneWidget);
       expect(find.byKey(const ValueKey('weak-tip')), findsNothing);
       expect(find.text('Open in Maps'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 600)); // the buttons finish fading to their enabled colour
       await _shot(t, 'live-map-good');
 
       // the position moves: the page follows it and the numbers change
@@ -457,6 +458,7 @@ void main() {
 
       await t.tap(find.byTooltip('Back'));
       await t.pump();
+      await t.pump(const Duration(milliseconds: 400)); // the slide-out starts on this frame
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byType(LiveLocationPage), findsNothing);
       expect(loc.tracking, isFalse); // and stops again, so the GPS is not left running on the home screen
