@@ -54,7 +54,7 @@ Address _make(String line, List<String?> areaParts, String source) => Address(li
 Future<Address?> addressFromDevice(double lat, double lng) async {
   if (kIsWeb) return null;
   try {
-    final found = await gc.placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 8));
+    final found = await gc.Geocoding().placemarkFromCoordinates(lat, lng).timeout(const Duration(seconds: 8));
     if (found.isEmpty) return null;
     // the entry with the most street detail is the closest one
     final list = [...found]..sort((a, b) => _detail(b).compareTo(_detail(a)));
