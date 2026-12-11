@@ -105,7 +105,7 @@ Future<AppState> _signedIn(WidgetTester t, UserRole r) async {
   return s;
 }
 
-Finder _barText(String label) => find.descendant(of: find.byType(AppNavBar), matching: find.text(label));
+Finder _barText(String label) => find.descendant(of: find.byType(AppNavBar), matching: find.text(navLabelRows(label)));
 Finder _barIcon(IconData i) => find.descendant(of: find.byType(AppNavBar), matching: find.byIcon(i));
 Color? _iconColor(WidgetTester t, IconData i) => t.widget<Icon>(_barIcon(i)).color;
 Color? _labelColor(WidgetTester t, String label) =>
@@ -311,6 +311,22 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(_iconColor(t, TablerIcons.home), kBrandOrangeDark);
     await _shot(t, 'nav-employee-dark');
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('the Appliance Analysis tab name is written on two rows and stays inside the bar', (t) async {
+    final s = await _signedIn(t, UserRole.employee);
+    final f = _barText('Appliance Analysis');
+    expect(f, findsOneWidget);
+    expect(t.widget<Text>(f).data, 'Appliance\nAnalysis');
+    final two = t.getRect(f);
+    final one = t.getRect(_barText('Home'));
+    expect(two.height, greaterThan(one.height * 1.7), reason: 'two rows against one');
+    expect(two.bottom, lessThanOrEqualTo(_capsule(t).bottom));
+    expect(two.width, lessThan(_capsule(t).width / 5), reason: 'inside its own tab');
+    expect(t.takeException(), isNull);
+    await _shot(t, 'nav-two-row-label');
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/appliance_data.dart';
 import '../core/backend_service.dart';
 import '../core/calc.dart';
+import '../core/connection_category.dart';
 import '../core/estimator_data.dart';
 import '../core/service_data.dart';
 import '../core/store.dart';
@@ -374,6 +375,14 @@ class _EstimatorPageState extends State<EstimatorPage> {
         uscCaptcha = null;
         uscNeedsMobile = false;
         captchaCtrl.clear();
+        // The connection category on the bill decides the tariff and whether the subsidy applies.
+        final found = connectionCategoryFrom(res.category);
+        if (found != null) {
+          category = found;
+          s.prefs.category = found == 'agricultural' ? s.prefs.category : tariffCategoryOf(found);
+          s.savePrefs();
+          metaParts.insert(0, '${connectionLabel(found)} connection');
+        }
         uscMonths = res.history;
         uscMeta = metaParts.join(' · ');
         uscEbillUrl = res.ebillUrl;
@@ -1751,10 +1760,24 @@ class _EstimatorPageState extends State<EstimatorPage> {
               s.savePrefs();
             }),
             const SizedBox(width: 6),
+            catTile('industrial', 'Industrial', dcr ? 'ALMM Spec' : 'Lower Cost', () {
+              setState(() => category = 'industrial');
+              s.prefs.category = 'industrial';
+              s.savePrefs();
+            }),
+            const SizedBox(width: 6),
             catTile('agricultural', 'Agricultural', dcr ? 'PM-KUSUM' : 'Captive', () {
               setState(() => category = 'agricultural');
             }),
           ]),
+          if (category != 'residential') ...[
+            const SizedBox(height: 8),
+            Text(
+              '${category == 'agricultural' ? 'Farm connection.' : 'Billed at the ${connectionLabel(category)} tariff.'} The PM Surya Ghar subsidy is for residential connections only, so none is applied.',
+              key: const ValueKey('category-note'),
+              style: TextStyle(color: C.mute, fontSize: 11.5, height: 1.3),
+            ),
+          ],
           const SizedBox(height: 12),
           Divider(height: 1, color: C.line),
           const SizedBox(height: 12),

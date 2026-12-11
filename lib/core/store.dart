@@ -920,6 +920,10 @@ class AppState extends ChangeNotifier {
   Discom get discom => st.discoms.firstWhere((d) => d.id == prefs.discomId, orElse: () => st.discoms.first);
   CategoryTariff get tariffCat => st.cat(prefs.category);
 
+  /// The company details printed on proposals. An employee's company number is the number they sign in
+  /// with, so it is not typed anywhere in the settings.
+  Brand get proposalBrand => isEmployee && loginMobile.isNotEmpty ? Brand(company: brand.company, phone: '+91 $loginMobile', note: brand.note) : brand;
+
   /// Monthly consumption used to pick the slab (appliance load x 30 days).
   double get monthlyUnits => dailyLoad * 30;
 

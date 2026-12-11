@@ -267,7 +267,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       const user = await authUser(req);
       requireEmployee(user);
       const name = m[1];
-      if (name !== 'profile' && !(name.startsWith('att-') && cleanId(name.slice(4)))) throw new HttpError(400, 'bad_name', 'Bad photo name.');
+      if (name !== 'profile' && !(name.startsWith('att-') && cleanId(name.slice(4))) && !/^tour-[A-Za-z0-9_]{1,40}-[0-5]$/.test(name)) throw new HttpError(400, 'bad_name', 'Bad photo name.');
       const body = await readJsonBody(req);
       const buf = Buffer.from(typeof body.dataBase64 === 'string' ? body.dataBase64 : '', 'base64');
       const mime = looksLikeImage(buf);

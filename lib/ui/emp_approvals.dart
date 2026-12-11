@@ -246,8 +246,10 @@ class _TourCard extends StatelessWidget {
         ]),
         const SizedBox(height: 6),
         Text(t.site, style: const TextStyle(fontWeight: FontWeight.w700)),
-        Text('${t.date} · ${t.category}${t.km > 0 ? ' · ${t.km.toStringAsFixed(t.km == t.km.roundToDouble() ? 0 : 1)} km' : ''}', style: TextStyle(color: C.mute, fontSize: 12)),
+        Text('${t.date}${t.km > 0 ? ' · ${t.km.toStringAsFixed(t.km == t.km.roundToDouble() ? 0 : 1)} km x Rs. ${t.rate.toStringAsFixed(t.rate == t.rate.roundToDouble() ? 0 : 2)}' : ''}', style: TextStyle(color: C.mute, fontSize: 12)),
         if (t.notes.isNotEmpty) Text(t.notes, style: TextStyle(color: C.mute, fontSize: 12)),
+        const SizedBox(height: 8),
+        _Proofs(state: state, m: m, bill: t),
         const SizedBox(height: 10),
         if (toPay)
           Row(children: [
@@ -263,6 +265,49 @@ class _TourCard extends StatelessWidget {
           ]),
       ]),
     );
+  }
+}
+
+/// The proof pictures of a tour bill, loaded from the laptop server when tapped.
+class _Proofs extends StatelessWidget {
+  final AppState state;
+  final Map<String, dynamic> m;
+  final TourBill bill;
+  const _Proofs({required this.state, required this.m, required this.bill});
+
+  Future<void> _show(BuildContext context, int i) async {
+    try {
+      final bytes = await state.server!.getPhoto((m['ownerMobile'] as String?) ?? '', 'tour-${bill.id}-$i');
+      if (!context.mounted) return;
+      if (bytes == null) {
+        toast(context, 'This proof has not reached the office yet.');
+        return;
+      }
+      await showDialog<void>(context: context, builder: (_) => Dialog(child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.memory(bytes, fit: BoxFit.contain))));
+    } on ServerException catch (e) {
+      if (context.mounted) toast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = bill.proofTotal;
+    if (n == 0) {
+      return Row(children: [
+        Icon(Icons.warning_amber_rounded, size: 16, color: C.amber),
+        const SizedBox(width: 6),
+        Expanded(child: Text('No proof pictures with this bill.', style: TextStyle(color: C.amber, fontSize: 12, fontWeight: FontWeight.w700))),
+      ]);
+    }
+    return Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Icon(Icons.photo_library_outlined, size: 16, color: C.mute),
+      for (var i = 0; i < n; i++)
+        ActionChip(
+          visualDensity: VisualDensity.compact,
+          label: Text('Proof ${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          onPressed: () => _show(context, i),
+        ),
+    ]);
   }
 }
 

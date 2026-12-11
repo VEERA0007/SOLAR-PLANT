@@ -11,8 +11,9 @@ import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Profile. Values come from the account record and from the connected inverter, so they are
-/// read-only. The only thing an employee can change here is the profile photo.
+/// Profile. A customer's details come from the account record and from the connected inverter, so
+/// they are read-only. An employee changes the photo and the personal details (date of birth, home
+/// address, ...); the company's own record (designation, employee ID, ...) is not shown or edited here.
 Future<void> showProfileDialog(BuildContext context, AppState s) =>
     showDialog<void>(context: context, builder: (_) => s.isEmployee ? _EmployeeProfile(state: s) : _CustomerProfile(state: s));
 
@@ -167,17 +168,52 @@ class _EmployeeProfile extends StatefulWidget {
   State<_EmployeeProfile> createState() => _EmployeeProfileState();
 }
 
+/// The personal details an employee can edit: key on the phone, label, keyboard.
+const List<(String, String, TextInputType)> kPersonalFields = [
+  ('email', 'Personal email', TextInputType.emailAddress),
+  ('altMobile', 'Alternate mobile number', TextInputType.phone),
+  ('address', 'Home address', TextInputType.streetAddress),
+  ('blood', 'Blood group', TextInputType.text),
+  ('emName', 'Emergency contact name', TextInputType.name),
+  ('emPhone', 'Emergency contact number', TextInputType.phone),
+];
+
 class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerProviderStateMixin {
   late final TabController tabs = TabController(length: 2, vsync: this);
   bool busy = false;
   String msg = '';
+  String saved = '';
+  late final Map<String, TextEditingController> fields = {
+    'dob': TextEditingController(text: widget.state.emp.personal['dob'] ?? ''),
+    for (final f in kPersonalFields) f.$1: TextEditingController(text: widget.state.emp.personal[f.$1] ?? ''),
+  };
 
   AppState get s => widget.state;
 
   @override
   void dispose() {
     tabs.dispose();
+    for (final c in fields.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  Future<void> _pickDob() async {
+    final cur = _parseDob(fields['dob']!.text) ?? DateTime(1995, 1, 1);
+    final d = await showDatePicker(context: context, initialDate: cur, firstDate: DateTime(1950), lastDate: DateTime.now(), helpText: 'Date of birth');
+    if (d != null && mounted) setState(() => fields['dob']!.text = fmtDate(d));
+  }
+
+  DateTime? _parseDob(String v) {
+    final m = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(v.trim());
+    return m == null ? null : DateTime.tryParse('${m[3]}-${m[2]}-${m[1]}');
+  }
+
+  void _savePersonal() {
+    FocusScope.of(context).unfocus();
+    s.emp.setPersonal({for (final e in fields.entries) e.key: e.value.text});
+    setState(() => saved = 'Saved on this phone.');
   }
 
   Future<void> _upload(ImageSource src) async {
@@ -256,42 +292,50 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
     final a = s.account;
     final img = photoImage(s.emp.photo);
     final me = a?.designation ?? '';
-    final off = s.office;
 
-    final details = ListenableBuilder(
-      listenable: s.emp,
-      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
-        _lockNote('These details come from the company record. Only the photo can be changed here.'),
-        SectionCard(
-          icon: Icons.badge_outlined,
-          title: 'Employee details',
-          child: Column(children: [
-            InfoRow('Name', _or(a?.name ?? '')),
-            InfoRow('Designation', _or(a?.designation ?? '')),
-            InfoRow('Mobile', '+91 ${s.loginMobile}'),
-            InfoRow('Email', _or(a?.email ?? '')),
-            InfoRow('Employee ID', _or(a?.employeeId ?? '')),
-            InfoRow('Department', _or(a?.department ?? '')),
-            InfoRow('Branch / office', _or(a?.branch ?? '')),
-            InfoRow('Reporting to', _or(a?.reportingTo ?? '')),
-            InfoRow('Date of joining', _or(a?.joined ?? '')),
-            InfoRow('Emergency contact', _or(a?.emergencyContact ?? '')),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.business_outlined,
-          title: 'Attendance',
-          child: Column(children: [
-            InfoRow('Office', off.label),
-            InfoRow('Office location', '${off.lat.toStringAsFixed(5)}, ${off.lng.toStringAsFixed(5)}'),
-            InfoRow('Office radius', '${off.radiusM.round()} m'),
-          ]),
-        ),
-      ]),
-    );
+    final details = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+      SectionCard(
+        icon: Icons.person_outline,
+        title: 'Personal information',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('You can change these yourself.', style: TextStyle(color: C.mute, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          _FieldLabel('Date of birth'),
+          TextField(
+            controller: fields['dob'],
+            readOnly: true,
+            onTap: _pickDob,
+            decoration: plainField().copyWith(hintText: 'dd/mm/yyyy', suffixIcon: Icon(Icons.calendar_today_outlined, size: 18, color: C.mute)),
+          ),
+          for (final f in kPersonalFields) ...[
+            const SizedBox(height: 10),
+            _FieldLabel(f.$2),
+            TextField(
+              controller: fields[f.$1],
+              keyboardType: f.$3,
+              minLines: 1,
+              maxLines: f.$1 == 'address' ? 3 : 1,
+              textCapitalization: f.$1 == 'email' ? TextCapitalization.none : TextCapitalization.words,
+              onChanged: (_) {
+                if (saved.isNotEmpty) setState(() => saved = '');
+              },
+              decoration: plainField(),
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _savePersonal,
+            icon: const Icon(Icons.check_rounded, size: 20),
+            label: const Text('Save', style: TextStyle(fontWeight: FontWeight.w800)),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: C.orange, foregroundColor: Colors.white),
+          ),
+          if (saved.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(saved, textAlign: TextAlign.center, style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12.5))),
+        ]),
+      ),
+    ]);
 
     final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
-      Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Company hierarchy, top to bottom', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5))),
+      Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Who reports to whom, from the top', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5))),
       for (var i = 0; i < s.hierarchy.length; i++)
         _HierRow(title: s.hierarchy[i].designation, name: s.hierarchy[i].name, level: i, last: i == s.hierarchy.length - 1, you: s.hierarchy[i].designation == me),
     ]);
@@ -330,6 +374,16 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
       body: [details, hier],
     );
   }
+}
+
+class _FieldLabel extends StatelessWidget {
+  final String text;
+  const _FieldLabel(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 4),
+        child: Text(text, style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12)),
+      );
 }
 
 class _HierRow extends StatelessWidget {

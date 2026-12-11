@@ -7,6 +7,14 @@ import 'theme.dart';
 const kTabAnim = Duration(milliseconds: 280);
 const kTabCurve = Curves.easeOutCubic;
 
+/// A tab name written on two rows when it is two words ("Appliance Analysis" becomes "Appliance" over
+/// "Analysis"); a one-word name stays on one row.
+String navLabelRows(String label) {
+  final t = label.trim();
+  final i = t.indexOf(' ');
+  return i < 0 ? t : '${t.substring(0, i)}\n${t.substring(i + 1).trim()}';
+}
+
 /// One bottom tab (a Tabler line icon and its label).
 class NavItem {
   final IconData icon;
@@ -102,8 +110,9 @@ class AppNavBar extends StatelessWidget {
   static const centreSize = 54.0;
   static const pillH = 56.0;
   static const _icon = 25.0;
-  static const _labelGap = 3.0;
-  static const _labelH = 15.0;
+  static const _labelGap = 2.0;
+  // room for two lines of label, so a two-word name (Appliance / Analysis) sits on two rows
+  static const _labelH = 27.0;
 
   /// The tab that becomes the round button: the middle one when there is an odd number of tabs.
   static int? centreOf(int count) => count >= 3 && count.isOdd ? count ~/ 2 : null;
@@ -271,13 +280,18 @@ class _Item extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: SizedBox(
               height: AppNavBar._labelH,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 220),
-                  // Built on the ambient style so the app's font carries through the animation.
-                  style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? orange : idle),
-                  child: Text(item.label, maxLines: 1, textScaler: TextScaler.noScaling),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    // Built on the ambient style so the app's font carries through the animation.
+                    style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, height: 1.1, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? orange : idle),
+                    textAlign: TextAlign.center,
+                    // A name of two words goes on two rows: "Appliance" over "Analysis".
+                    child: Text(navLabelRows(item.label), maxLines: 2, textAlign: TextAlign.center, textScaler: TextScaler.noScaling),
+                  ),
                 ),
               ),
             ),

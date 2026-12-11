@@ -233,7 +233,7 @@ void main() {
     });
   }
 
-  testWidgets('attendance screen in live mode shows the office that the server set', (t) async {
+  testWidgets('attendance screen in live mode: calendar, no office panel, leave balance and tour bill form', (t) async {
     final s = await _liveState(t);
     s.login(Account.fromServer(Map<String, dynamic>.from(_manager)));
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -241,13 +241,16 @@ void main() {
     s.emp.addLeave(LeaveReq(id: 'lv1', type: 'Casual leave', from: '2026-12-20', to: '2026-12-21', reason: 'Trip', status: 'Approved', createdMs: 5, decidedBy: 'Veera Prasad'));
     s.emp.addTour(TourBill(id: 'tb1', date: '2026-12-09', site: 'Site A', category: 'Travel / fuel', km: 20, amount: 300, status: 'Submitted'));
     _phone(t);
-    await t.pumpWidget(_app(s, AttendancePage(state: s)));
+    await t.pumpWidget(_app(s, AttendancePage(state: s, lookup: (lat, lng) async => null)));
     await t.pump(const Duration(milliseconds: 300));
     expect(t.takeException(), isNull);
-    expect(find.textContaining('50 m'), findsWidgets);
-    // nothing on this screen lets the employee change the office
+    // the office is set in the background: nothing on this screen shows or changes it
+    expect(find.textContaining('50 m'), findsNothing);
+    expect(find.textContaining('radius'), findsNothing);
     expect(find.textContaining('Set office'), findsNothing);
     expect(find.textContaining('Change office'), findsNothing);
+    // today's punch is shown under the calendar
+    expect(find.textContaining('Punch in'), findsOneWidget);
     await _shot(t, 'live-attendance');
     await t.tap(find.text('Leaves').last);
     await _loaded(t, 5); // stays under the 3 s the phone waits before it syncs

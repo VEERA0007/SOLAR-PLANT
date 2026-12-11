@@ -486,7 +486,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('employee profile shows designation, mail, photo control and the hierarchy', (t) async {
+  testWidgets('employee profile: personal details can be edited, no company-record panel, hierarchy BDE to CEO / MD', (t) async {
     SharedPreferences.setMockInitialValues({});
     final s = AppState();
     await t.runAsync(() => s.load());
@@ -499,15 +499,32 @@ void main() {
     showProfileDialog(t.element(find.byType(Shell)), s);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    expect(find.text('Solar Manager'), findsWidgets);
-    expect(find.text('testing@gmail.com'), findsWidgets);
-    expect(find.text('+91 9533334645'), findsWidgets);
+    expect(find.textContaining('Sales Manager'), findsWidgets);
+    expect(find.textContaining('+91 9533334645'), findsWidgets);
     expect(find.byIcon(Icons.photo_camera), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    // the company record and the office are not shown
+    expect(find.textContaining('company record'), findsNothing);
+    expect(find.text('Employee details'), findsNothing);
+    expect(find.text('Employee ID'), findsNothing);
+    expect(find.text('Office radius'), findsNothing);
+    // personal details are fields the employee fills in
+    expect(find.text('Personal information'), findsOneWidget);
+    expect(find.text('Home address'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(3), 'Plot 5, Madhura Nagar, Hyderabad');
+    await t.ensureVisible(find.text('Save'));
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(s.emp.personal.values, contains('Plot 5, Madhura Nagar, Hyderabad'));
+    expect(find.text('Saved on this phone.'), findsOneWidget);
     await _shot(t, 'profile-employee');
     await t.tap(find.text('Hierarchy'));
     await t.pumpAndSettle();
-    expect(find.text('Managing Director'), findsOneWidget);
+    for (final l in ['CEO / MD', 'Vice President', 'Sales Manager', 'BDE']) {
+      expect(find.text(l), findsWidgets);
+    }
+    expect(t.getTopLeft(find.text('CEO / MD')).dy, lessThan(t.getTopLeft(find.text('BDE')).dy), reason: 'top of the company first');
+    expect(find.text('Managing Director'), findsNothing);
     expect(find.text('You'), findsOneWidget);
     await _shot(t, 'profile-employee-hierarchy');
     await t.pumpWidget(const SizedBox());
@@ -600,7 +617,7 @@ void main() {
     expect(verifyLogin('9533334645', '121026'), isNull);
     expect(verifyLogin('9000000000', '121026'), isNull);
     final e = accountFor('9533334645')!;
-    expect(e.designation, 'Solar Manager');
+    expect(e.designation, 'Sales Manager');
     expect(e.email, 'testing@gmail.com');
   });
 
