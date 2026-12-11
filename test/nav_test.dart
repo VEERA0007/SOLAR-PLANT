@@ -6,12 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tabler_icons_plus/tabler_icons_plus.dart';
 import 'package:solar_plant/core/store.dart';
 import 'package:solar_plant/main.dart' show Shell;
 import 'package:solar_plant/ui/app_nav.dart';
+import 'package:solar_plant/ui/brand.dart';
 import 'package:solar_plant/ui/employee_home.dart';
 import 'package:solar_plant/ui/inverter_tab.dart';
 import 'package:solar_plant/ui/permissions.dart';
@@ -21,31 +22,31 @@ import 'package:solar_plant/ui/theme.dart';
 
 /// The bottom bar: tab order, icons, the sliding highlight and the screen transition.
 
-/// The tab icons come from the material_symbols_icons font; a plain test run doesn't load it, so
-/// find it in the package cache and register it (otherwise every icon would draw as a square).
-Future<void> _loadSymbolsFont() async {
+/// The tab icons come from the tabler_icons_plus font; a plain test run doesn't load it, so find it in
+/// the package cache and register it (otherwise every icon would draw as a square).
+Future<void> _loadIconFont() async {
   final cfg = File('.dart_tool/package_config.json');
   if (!cfg.existsSync()) return;
   final pkgs = (jsonDecode(cfg.readAsStringSync()) as Map<String, dynamic>)['packages'] as List<dynamic>;
   for (final p in pkgs) {
-    if (p['name'] != 'material_symbols_icons') continue;
+    if (p['name'] != TablerIcons.home.fontPackage) continue;
     var root = Uri.parse(p['rootUri'] as String);
     if (!root.hasScheme) root = cfg.parent.uri.resolveUri(root);
     if (!root.path.endsWith('/')) root = root.replace(path: '${root.path}/'); // package roots come without the closing slash
-    final dir = Directory.fromUri(root.resolve('lib/fonts/'));
-    if (!dir.existsSync()) return;
-    for (final f in dir.listSync().whereType<File>()) {
-      if (!f.path.contains('Rounded')) continue;
-      final loader = FontLoader('packages/material_symbols_icons/MaterialSymbolsRounded');
-      loader.addFont(Future.value(ByteData.view(Uint8List.fromList(f.readAsBytesSync()).buffer)));
-      await loader.load();
-      return;
-    }
+    final fonts = Directory.fromUri(root.resolve('lib/')).listSync(recursive: true).whereType<File>().where((f) => f.path.toLowerCase().endsWith('.ttf')).toList();
+    debugPrint('icon font files: ${[for (final f in fonts) f.path.split('/').last]}');
+    if (fonts.isEmpty) return;
+    // the package ships an outline font and a filled one; the icons used here are the outline set
+    final pick = fonts.firstWhere((f) => !f.path.toLowerCase().contains('filled'), orElse: () => fonts.first);
+    final loader = FontLoader('packages/${TablerIcons.home.fontPackage}/${TablerIcons.home.fontFamily}');
+    loader.addFont(Future.value(ByteData.view(Uint8List.fromList(pick.readAsBytesSync()).buffer)));
+    await loader.load();
+    return;
   }
 }
 
 Future<void> _loadFonts() async {
-  await _loadSymbolsFont();
+  await _loadIconFont();
   final root = Platform.environment['FLUTTER_ROOT'];
   if (root == null) return;
   final dir = Directory('$root/bin/cache/artifacts/material_fonts');
@@ -106,11 +107,24 @@ Future<AppState> _signedIn(WidgetTester t, UserRole r) async {
 
 Finder _barText(String label) => find.descendant(of: find.byType(AppNavBar), matching: find.text(label));
 Finder _barIcon(IconData i) => find.descendant(of: find.byType(AppNavBar), matching: find.byIcon(i));
-double _fill(WidgetTester t, IconData i) => t.widget<Icon>(_barIcon(i)).fill ?? 0;
+Color? _iconColor(WidgetTester t, IconData i) => t.widget<Icon>(_barIcon(i)).color;
+Color? _labelColor(WidgetTester t, String label) =>
+    t.widget<AnimatedDefaultTextStyle>(find.ancestor(of: _barText(label), matching: find.byType(AnimatedDefaultTextStyle)).first).style.color;
+
+/// The capsule itself (inside its coloured edge).
+Rect _capsule(WidgetTester t) => t.getRect(find.descendant(of: find.byType(AppNavBar), matching: find.byType(LayoutBuilder)).first);
 
 /// Pill's left edge on screen.
 double _pillX(WidgetTester t) =>
     t.getTopLeft(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(DecoratedBox)).first).dx;
+
+/// Left edge the pill should have under tab [i] of a five-tab bar on a 412 px wide phone.
+double _pillFor(int i) {
+  const inner = 412 - 2 * AppNavBar.sideGap - 2 * AppNavBar.edge;
+  final slot = AppNavBar.slotWidth(inner, 5);
+  final lefts = [0.0, slot, slot * 2, slot * 2 + AppNavBar.centreSlotW, slot * 3 + AppNavBar.centreSlotW];
+  return AppNavBar.sideGap + AppNavBar.edge + lefts[i] + (slot - AppNavBar.pillWidth(slot)) / 2;
+}
 
 void _phone(WidgetTester t, Size size) {
   t.view.physicalSize = size;
@@ -136,33 +150,62 @@ void main() {
     await SunScenePainter.preload();
   });
 
-  testWidgets('employee bar order is Home, Inverter, Estimator, Appliance, Service', (t) async {
+  testWidgets('employee bar: Home, Inverter, round Estimator in the middle, Appliance, Service', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    final xs = [for (final l in ['Home', 'Inverter', 'Estimator', 'Appliance Analysis', 'Service']) t.getCenter(_barText(l)).dx];
+    final xs = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service']) t.getCenter(_barText(l)).dx];
     for (var i = 1; i < xs.length; i++) {
       expect(xs[i], greaterThan(xs[i - 1]), reason: 'tab $i sits right of tab ${i - 1}');
     }
     expect(s.visibleTabs, [0, 3, 1, 2, 4]);
+    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, with no text label
+    final mid = find.byTooltip('Estimator');
+    expect(mid, findsOneWidget);
+    expect(_barText('Estimator'), findsNothing);
+    expect(t.getCenter(mid).dx, closeTo(206, 1));
+    expect(t.getCenter(mid).dx, allOf(greaterThan(xs[1]), lessThan(xs[2])));
+    final disc = t.widget<AnimatedContainer>(find.descendant(of: mid, matching: find.byType(AnimatedContainer)));
+    final dec = disc.decoration! as BoxDecoration;
+    expect(dec.shape, BoxShape.circle);
+    expect((dec.gradient! as LinearGradient).colors, contains(kBrandYellow));
     await _shot(t, 'nav-employee-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('picked tab fills its icon in, the others stay outline', (t) async {
+  testWidgets('the bar floats a fixed gap above the bottom and keeps a gap at both sides', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    expect(_fill(t, Symbols.home_rounded), 1);
-    expect(_fill(t, Symbols.bolt_rounded), 0);
+    final r = _capsule(t);
+    expect(r.bottom, closeTo(915 - AppNavBar.bottomGap - AppNavBar.edge, 0.5));
+    expect(r.left, closeTo(AppNavBar.sideGap + AppNavBar.edge, 0.5));
+    expect(r.right, closeTo(412 - AppNavBar.sideGap - AppNavBar.edge, 0.5));
+    expect(r.height, AppNavBar.height);
+    // the screen above stops where the bar starts: nothing is hidden behind it
+    expect(t.getBottomLeft(find.byType(TabStack)).dy, lessThanOrEqualTo(r.top));
+    // yellow to green edge
+    final edge = t.widgetList<DecoratedBox>(find.descendant(of: find.byType(AppNavBar), matching: find.byType(DecoratedBox))).map((d) => d.decoration).whereType<BoxDecoration>().firstWhere((d) => d.gradient != null);
+    expect((edge.gradient! as LinearGradient).colors, [kBrandYellow, kBrandGreen]);
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('picked tab turns orange (icon and label), the others stay grey', (t) async {
+    final s = await _signedIn(t, UserRole.employee);
+    expect(_iconColor(t, TablerIcons.home), kBrandOrange);
+    expect(_labelColor(t, 'Home'), kBrandOrange);
+    expect(_iconColor(t, TablerIcons.bolt), isNot(kBrandOrange));
     await t.tap(_barText('Inverter'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
     await t.pump(const Duration(milliseconds: 140));
-    // half way: the old icon is part way to outline and the new one part way to filled
-    expect(_fill(t, Symbols.home_rounded), allOf(greaterThan(0), lessThan(1)));
-    expect(_fill(t, Symbols.bolt_rounded), allOf(greaterThan(0), lessThan(1)));
+    // half way: the old tab is part way back to grey and the new one part way to orange
+    expect(_iconColor(t, TablerIcons.home), isNot(kBrandOrange));
+    expect(_iconColor(t, TablerIcons.bolt), isNot(kBrandOrange));
     await t.pump(const Duration(milliseconds: 400));
     expect(s.tab, 3);
-    expect(_fill(t, Symbols.bolt_rounded), 1);
-    expect(_fill(t, Symbols.home_rounded), 0);
+    expect(_iconColor(t, TablerIcons.bolt), kBrandOrange);
+    expect(_labelColor(t, 'Inverter'), kBrandOrange);
+    expect(_iconColor(t, TablerIcons.home), isNot(kBrandOrange));
+    expect(_labelColor(t, 'Home'), isNot(kBrandOrange));
     await _shot(t, 'nav-inverter-selected');
     await t.pumpWidget(const SizedBox());
     s.dispose();
@@ -171,6 +214,7 @@ void main() {
   testWidgets('switching tabs fades the screens across and slides the highlight with them', (t) async {
     final s = await _signedIn(t, UserRole.employee);
     final x0 = _pillX(t);
+    expect(x0, closeTo(_pillFor(0), 0.5));
     expect(find.byType(EmployeeHomePage), findsOneWidget);
     expect(find.byType(InverterTab), findsNothing);
 
@@ -193,9 +237,30 @@ void main() {
     expect(find.byType(EmployeeHomePage), findsNothing);
     final x1 = _pillX(t);
     expect(x1, greaterThan(xm));
-    // lands exactly under the second slot
-    final slot = 412 / 5;
-    expect(x1, closeTo(slot + (slot - kNavPillW) / 2, 0.5));
+    expect(x1, closeTo(_pillFor(1), 0.5)); // lands exactly under the second tab
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('the round middle button opens the Estimator, shows an orange ring and hides the highlight', (t) async {
+    final s = await _signedIn(t, UserRole.employee);
+    await t.tap(find.byTooltip('Estimator'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(s.tab, 1);
+    final disc = t.widget<AnimatedContainer>(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer)));
+    expect(((disc.decoration! as BoxDecoration).border! as Border).top.color, kBrandOrange);
+    final pill = t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity)));
+    expect(pill.opacity, 0);
+    await _shot(t, 'nav-estimator-selected');
+    // and back to a normal tab brings the highlight back, under that tab
+    await t.tap(_barText('Service'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(s.tab, 4);
+    expect(t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity))).opacity, 1);
+    expect(_pillX(t), closeTo(_pillFor(4), 0.5));
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
@@ -214,27 +279,46 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 400));
     expect(t.state(find.byType(EmployeeHomePage)), same(before));
-    // the highlight went back under the first slot
-    expect(_pillX(t), closeTo((412 / 5 - kNavPillW) / 2, 0.5));
+    expect(_pillX(t), closeTo(_pillFor(0), 0.5)); // the highlight went back under the first tab
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('customer bar has Home, Appliance and Service only', (t) async {
+  testWidgets('customer bar has Home, a round Appliance button and Service only', (t) async {
     final s = await _signedIn(t, UserRole.customer);
     expect(s.visibleTabs, [0, 2, 4]);
     expect(_barText('Inverter'), findsNothing);
-    expect(_barText('Estimator'), findsNothing);
-    expect(_barText('Appliance Analysis'), findsOneWidget);
+    expect(find.byTooltip('Estimator'), findsNothing);
+    expect(find.byTooltip('Appliance Analysis'), findsOneWidget);
+    expect(t.getCenter(find.byTooltip('Appliance Analysis')).dx, closeTo(206, 1));
+    expect(_barText('Home'), findsOneWidget);
+    expect(_barText('Service'), findsOneWidget);
     await _shot(t, 'nav-customer-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('icon sheet: the old set next to the new set', (t) async {
+  testWidgets('dark mode bar', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final s = AppState();
+    await t.runAsync(() => s.load());
+    s.role = UserRole.employee;
+    s.loginMobile = '9533334645';
+    t.view.physicalSize = const Size(412, 915);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(RepaintBoundary(key: _key, child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(true), home: Shell(state: s))));
+    await t.pump(const Duration(seconds: 1));
+    expect(_iconColor(t, TablerIcons.home), kBrandOrangeDark);
+    await _shot(t, 'nav-employee-dark');
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('icon sheet: the old set next to the Tabler set', (t) async {
     const labels = ['Home', 'Inverter', 'Estimator', 'Appliance', 'Service'];
     const before = [Icons.home_outlined, Icons.solar_power_outlined, Icons.request_quote_outlined, Icons.devices_other_outlined, Icons.handyman_outlined];
-    const now = [Symbols.home_rounded, Symbols.bolt_rounded, Symbols.calculate_rounded, Symbols.kitchen_rounded, Symbols.home_repair_service_rounded];
+    const now = [TablerIcons.home, TablerIcons.bolt, TablerIcons.calculator, TablerIcons.fridge, TablerIcons.tool];
     Widget row(String title, String note, List<Widget> icons) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -257,8 +341,8 @@ void main() {
           body: SafeArea(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               row('Before', 'Material Icons (2014 set), filled shapes', [for (final i in before) Icon(i, size: 30)]),
-              row('Now, idle', 'Material Symbols Rounded, outline', [for (final i in now) Icon(i, size: 30, fill: 0, weight: 400, opticalSize: 24)]),
-              row('Now, picked', 'same icon, filled and slightly heavier', [for (final i in now) Icon(i, size: 30, fill: 1, weight: 500, opticalSize: 24, color: const Color(0xFF1565C0))]),
+              row('Now', 'Tabler line icons, 2 px rounded stroke', [for (final i in now) Icon(i, size: 30)]),
+              row('Picked', 'same icon in orange', [for (final i in now) Icon(i, size: 30, color: kBrandOrange)]),
             ]),
           ),
         ),
