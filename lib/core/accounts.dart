@@ -131,23 +131,22 @@ const List<Account> kAccounts = [
     role: UserRole.employee,
     mobile: '9533334645',
     otp: '012027',
-    designation: 'Solar Manager',
+    designation: 'Sales Manager',
     email: 'testing@gmail.com',
-    department: 'Solar EPC & O&M',
+    department: 'Sales',
     isManager: true,
   ),
 ];
 
-/// Designations from the top of the company down. The row whose title equals the signed-in
-/// employee's designation is highlighted as "You".
+/// Designations from the top of the company down: the CEO / MD, the Vice President, the Sales Manager
+/// and the BDE (business development executive) at the bottom. A BDE reports to the Sales Manager, who
+/// reports to the Vice President, who reports to the CEO / MD. The row whose title equals the
+/// signed-in employee's designation is highlighted as "You".
 const List<String> kHierarchy = [
-  'Managing Director',
-  'Director - Operations',
-  'General Manager - Solar EPC & O&M',
-  'Regional Manager',
-  'Solar Manager',
-  'Senior Engineer / Executive',
-  'Site Engineer / O&M Technician',
+  'CEO / MD',
+  'Vice President',
+  'Sales Manager',
+  'BDE',
 ];
 
 /// Built-in office position, used until the laptop server sends the real one (and in the demo

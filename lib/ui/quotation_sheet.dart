@@ -56,13 +56,12 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     q = withPreparedBy(s, widget.input);
     if (q.dateLabel.isEmpty) {
       final d = DateTime.now();
-      q.dateLabel = '${d.day.toString().padLeft(2, '0')} ${kMonthShort[d.month - 1]} ${d.year}';
+      q.dateLabel = dayMonthYear(d);
     }
     name = TextEditingController(text: q.customerName);
     mobile = TextEditingController(text: q.customerMobile);
     place = TextEditingController(text: q.sitePlace);
     title = TextEditingController(text: q.plantTitle);
-    if (q.plantTitle.isEmpty) title.text = defaultPlantTitle(Quotation.build(q).capacityKwp, q.moduleStandard, q.systemType);
   }
 
   @override
@@ -98,7 +97,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     }
     if (q.sitePlace.isEmpty) {
       setState(() {
-        msg = 'Enter the site place. It is printed at the top of every page.';
+        msg = 'Enter the site place. It is printed on the cover page.';
         msgErr = true;
       });
       return false;
@@ -193,8 +192,12 @@ class _QuotationSheetState extends State<_QuotationSheet> {
           ),
           const FieldLabel('Site place', icon: Icons.location_on_outlined),
           TextField(controller: place, textCapitalization: TextCapitalization.words, decoration: plainField().copyWith(hintText: 'Area, city'), onChanged: (_) => setState(() {})),
-          const FieldLabel('Plant title', icon: Icons.solar_power_outlined),
-          TextField(controller: title, decoration: plainField(), onChanged: (_) => setState(() {})),
+          const FieldLabel('Project name (leave empty for automatic)', icon: Icons.solar_power_outlined),
+          TextField(
+            controller: title,
+            decoration: plainField().copyWith(hintText: autoPlantTitle(name.text, q.capacityKwp, q.moduleStandard, q.systemType)),
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(14),
@@ -240,7 +243,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text('10-page proposal on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+          Text('6-page proposal: your cover page, then 5 pages on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
         ],
       ),
     );

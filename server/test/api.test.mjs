@@ -39,7 +39,7 @@ test('session: registered people get their record and the office; others are ref
     assert.equal(r.status, 200);
     assert.equal(r.data.user.role, 'employee');
     assert.equal(r.data.user.isManager, true);
-    assert.equal(r.data.user.designation, 'Solar Manager');
+    assert.equal(r.data.user.designation, 'Sales Manager');
     assert.equal(r.data.office.radiusM, 50);
     assert.equal(r.data.user.notes, undefined);
 
@@ -295,7 +295,7 @@ test('admin console: local only, password setup and login, then people, office a
     // the data survives a restart
     const saved = JSON.parse(await fs.readFile(path.join(s.config.dataDir, 'directory.json'), 'utf8'));
     assert.ok(saved.adminAuth.hashHex);
-    assert.equal(saved.users['9533334645'].designation, 'Solar Manager');
+    assert.equal(saved.users['9533334645'].designation, 'Sales Manager');
   } finally {
     await s.close();
   }
@@ -391,6 +391,25 @@ test('the admin page is served with a strict content policy', async () => {
     }
     const page = await (await fetch(s.base + '/admin')).text();
     assert.doesNotMatch(page, /<script>[^<]/, 'no inline script');
+  } finally {
+    await s.close();
+  }
+});
+
+test('tour bills keep their rate and proof count, and proof pictures can be stored for a manager', async () => {
+  const s = await startTestServer();
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111');
+    const mgr = makeToken({ phone: MANAGER });
+    const e1 = makeToken({ phone: '+919111111111' });
+    await s.call('POST', '/api/sync', { token: e1, body: { push: { tours: [{ id: 'tb1', date: '2026-12-09', site: 'Site A', km: 40, amount: 120, rate: 3, proofs: 2 }] } } });
+    const pull = await s.call('POST', '/api/sync', { token: e1, body: { since: 0, push: {} } });
+    assert.equal(pull.data.pull.tours[0].rate, 3);
+    assert.equal(pull.data.pull.tours[0].proofs, 2);
+    assert.equal((await s.call('PUT', '/api/photo/tour-tb1-0', { token: e1, body: { dataBase64: JPEG.toString('base64') } })).status, 200);
+    assert.equal((await s.call('PUT', '/api/photo/tour-tb1-9', { token: e1, body: { dataBase64: JPEG.toString('base64') } })).status, 400);
+    assert.equal((await s.call('GET', '/api/photo/9111111111/tour-tb1-0', { token: mgr })).status, 200);
   } finally {
     await s.close();
   }

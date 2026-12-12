@@ -95,6 +95,28 @@ class SyncService extends ChangeNotifier {
         _photoTries[key] = (_photoTries[key] ?? 0) + 1;
       }
     }
+    // tour bill proofs, one picture at a time, in order
+    for (final t in emp.tours.toList()) {
+      if (t.proofs.isEmpty || t.proofsSent >= t.proofs.length) continue;
+      if (emp.outbox['tours']!.containsKey(t.id)) continue; // the bill itself is not on the server yet
+      for (var i = t.proofsSent; i < t.proofs.length; i++) {
+        final key = 'tour-${t.id}-$i';
+        if ((_photoTries[key] ?? 0) >= 3) break;
+        final bytes = await readPhoto(t.proofs[i]);
+        if (bytes == null) {
+          _photoTries[key] = 3;
+          break;
+        }
+        try {
+          await server.putPhoto(key, bytes);
+          emp.markTourProofSent(t.id, i + 1);
+        } on ServerException catch (e) {
+          if (e.offline) rethrow;
+          _photoTries[key] = (_photoTries[key] ?? 0) + 1;
+          break;
+        }
+      }
+    }
     final p = emp.photo;
     if (p.isNotEmpty && p != emp.photoSynced && (_photoTries['profile'] ?? 0) < 3) {
       final bytes = await readPhoto(p);

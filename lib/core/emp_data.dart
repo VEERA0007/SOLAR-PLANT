@@ -127,6 +127,18 @@ class LeaveReq {
 class TourBill {
   final String id, date, site, category, notes;
   final double km, amount;
+
+  /// Rupees per kilometre this bill was worked out at.
+  final double rate;
+
+  /// Proof pictures kept on this phone (file paths, or data: URLs on the web).
+  List<String> proofs;
+
+  /// How many proof pictures the office has seen for this bill (set by the server).
+  int proofCount;
+
+  /// How many of [proofs] have already been sent to the laptop server (this phone only).
+  int proofsSent;
   String status;
   String decidedBy, decisionNote;
   TourBill({
@@ -136,29 +148,50 @@ class TourBill {
     required this.category,
     required this.km,
     required this.amount,
+    this.rate = 3,
+    List<String>? proofs,
+    this.proofCount = 0,
+    this.proofsSent = 0,
     this.notes = '',
     this.status = 'Submitted',
     this.decidedBy = '',
     this.decisionNote = '',
-  });
+  }) : proofs = proofs ?? [];
+
+  /// Proof pictures this bill has, here or on the server.
+  int get proofTotal => proofs.length > proofCount ? proofs.length : proofCount;
 
   Map<String, dynamic> toJson() => {
         'id': id, 'date': date, 'site': site, 'category': category, 'km': km, 'amount': amount, 'notes': notes, 'status': status,
-        'decidedBy': decidedBy, 'decisionNote': decisionNote,
+        'decidedBy': decidedBy, 'decisionNote': decisionNote, 'rate': rate, 'proofs': proofs, 'proofCount': proofTotal, 'proofsSent': proofsSent,
       };
-  Map<String, dynamic> pushJson() => {'id': id, 'date': date, 'site': site, 'category': category, 'km': km, 'amount': amount, 'notes': notes, 'status': status};
-  factory TourBill.fromJson(Map<String, dynamic> j) => TourBill(
-        id: (j['id'] as String?) ?? '',
-        date: (j['date'] as String?) ?? '',
-        site: (j['site'] as String?) ?? '',
-        category: (j['category'] as String?) ?? 'Travel / fuel',
-        km: (j['km'] as num?)?.toDouble() ?? 0,
-        amount: (j['amount'] as num?)?.toDouble() ?? 0,
-        notes: (j['notes'] as String?) ?? '',
-        status: (j['status'] as String?) ?? 'Submitted',
-        decidedBy: (j['decidedBy'] as String?) ?? '',
-        decisionNote: (j['decisionNote'] as String?) ?? '',
-      );
+
+  /// What the server gets (the pictures travel separately; only how many there are is sent).
+  Map<String, dynamic> pushJson() => {
+        'id': id, 'date': date, 'site': site, 'category': category, 'km': km, 'amount': amount, 'notes': notes, 'status': status,
+        'rate': rate, 'proofs': proofs.length,
+      };
+  factory TourBill.fromJson(Map<String, dynamic> j) {
+    final p = j['proofs'];
+    final list = p is List ? p.whereType<String>().toList() : <String>[];
+    final n = (j['proofCount'] as num?)?.toInt() ?? (p is num ? p.toInt() : list.length);
+    return TourBill(
+      id: (j['id'] as String?) ?? '',
+      date: (j['date'] as String?) ?? '',
+      site: (j['site'] as String?) ?? '',
+      category: (j['category'] as String?) ?? 'Travel / fuel',
+      km: (j['km'] as num?)?.toDouble() ?? 0,
+      amount: (j['amount'] as num?)?.toDouble() ?? 0,
+      rate: (j['rate'] as num?)?.toDouble() ?? 3,
+      proofs: list,
+      proofCount: n,
+      proofsSent: (j['proofsSent'] as num?)?.toInt() ?? 0,
+      notes: (j['notes'] as String?) ?? '',
+      status: (j['status'] as String?) ?? 'Submitted',
+      decidedBy: (j['decidedBy'] as String?) ?? '',
+      decisionNote: (j['decisionNote'] as String?) ?? '',
+    );
+  }
 }
 
 const List<String> kLeadStages = ['New', 'Site survey', 'Quotation sent', 'Negotiation', 'Won', 'Lost'];
@@ -251,6 +284,10 @@ class EmpData extends ChangeNotifier {
   String photo = ''; // profile picture (file path, or a data: URL on the web)
   int quoteSeq = 0;
 
+  /// Personal details the employee edits on this phone (date of birth, home address, ...).
+  /// The company's own record (name, designation, employee ID) is never kept here.
+  Map<String, String> personal = {};
+
   // ----- sync bookkeeping (only used with the laptop server) -----
   /// Whose records these are (10-digit mobile). Records of another person are never shown.
   String owner = '';
@@ -287,6 +324,14 @@ class EmpData extends ChangeNotifier {
     quotes = _list('emp_quotes', QuoteRec.fromJson);
     photo = p.getString('emp_photo') ?? '';
     quoteSeq = p.getInt('emp_quote_seq') ?? 0;
+    personal = {};
+    try {
+      final raw = p.getString('emp_personal');
+      if (raw != null) {
+        final v = jsonDecode(raw);
+        if (v is Map) v.forEach((k, e) => personal['$k'] = '$e');
+      }
+    } catch (_) {}
     owner = p.getString('emp_owner') ?? '';
     cursor = p.getInt('emp_cursor') ?? 0;
     photoSynced = p.getString('emp_photo_synced') ?? '';
@@ -444,6 +489,24 @@ class EmpData extends ChangeNotifier {
     quotes.removeWhere((e) => e.id == id);
     _put('emp_quotes', quotes.map((e) => e.toJson()).toList());
     _changed('quotes', id, deleted: true);
+    notifyListeners();
+  }
+
+  // ---------- personal details ----------
+  /// Saves the personal details (blank values are dropped).
+  void setPersonal(Map<String, String> v) {
+    personal = {for (final e in v.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
+    _p?.setString('emp_personal', jsonEncode(personal));
+    notifyListeners();
+  }
+
+  // ---------- tour proofs ----------
+  /// Saves that proof picture number [count] - 1 of a bill reached the server.
+  void markTourProofSent(String id, int count) {
+    for (final t in tours) {
+      if (t.id == id && count > t.proofsSent) t.proofsSent = count;
+    }
+    _put('emp_tours', tours.map((e) => e.toJson()).toList());
     notifyListeners();
   }
 
@@ -634,6 +697,8 @@ class EmpData extends ChangeNotifier {
         }
         final fresh = TourBill.fromJson(m);
         if (i >= 0) {
+          fresh.proofs = tours[i].proofs;
+          fresh.proofsSent = tours[i].proofsSent;
           tours[i] = fresh;
         } else {
           tours.add(fresh);
@@ -703,6 +768,7 @@ class EmpData extends ChangeNotifier {
     quotes = [];
     photo = '';
     quoteSeq = 0;
+    personal = {};
     cursor = 0;
     owner = '';
     photoSynced = '';
@@ -712,7 +778,7 @@ class EmpData extends ChangeNotifier {
     _ver.clear();
     final p = _p;
     if (p != null) {
-      for (final k in ['emp_att', 'emp_leaves', 'emp_tours', 'emp_leads', 'emp_quotes', 'emp_photo', 'emp_quote_seq', 'emp_owner', 'emp_cursor', 'emp_photo_synced', 'emp_outbox']) {
+      for (final k in ['emp_att', 'emp_leaves', 'emp_tours', 'emp_leads', 'emp_quotes', 'emp_photo', 'emp_quote_seq', 'emp_owner', 'emp_cursor', 'emp_photo_synced', 'emp_outbox', 'emp_personal']) {
         p.remove(k);
       }
     }

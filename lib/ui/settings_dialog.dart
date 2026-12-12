@@ -155,7 +155,10 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             ),
           ]),
         ),
-        ServerCard(state: s),
+        // The company server, hourly sync, live API and company details are not for employees: the
+        // server address is built into the app, the inverter tab has its own refresh button, and the
+        // company number is the number they sign in with.
+        if (!s.isEmployee) ServerCard(state: s),
         SectionCard(
           icon: Icons.language,
           title: t('select_language'),
@@ -206,6 +209,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
           ]),
         ),
         _toggleCard(Icons.battery_full_outlined, C.green, t('battery_sim'), t('battery_sub'), d.battery, (v) => setState(() => d.battery = v)),
+        if (!s.isEmployee)
         SectionCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -246,6 +250,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             ]),
           ]),
         ),
+        if (!s.isEmployee)
         SectionCard(
           icon: Icons.cloud_outlined,
           iconColor: C.sky,
@@ -281,6 +286,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             ]),
           ]),
         ),
+        if (!s.isEmployee)
         SectionCard(
           icon: Icons.receipt_long_outlined,
           title: t('company'),

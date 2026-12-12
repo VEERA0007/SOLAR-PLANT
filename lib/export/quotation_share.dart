@@ -11,20 +11,21 @@ import 'quotation_pdf.dart';
 
 const _docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-Future<({Uint8List header, Uint8List footer})> loadLetterhead() async {
+Future<({Uint8List header, Uint8List footer, Uint8List cover})> loadLetterhead() async {
   final h = (await rootBundle.load('assets/images/gensolar-lh-header.png')).buffer.asUint8List();
   final f = (await rootBundle.load('assets/images/gensolar-lh-footer.png')).buffer.asUint8List();
-  return (header: h, footer: f);
+  final c = (await rootBundle.load('assets/images/gensolar-cover.jpg')).buffer.asUint8List();
+  return (header: h, footer: f, cover: c);
 }
 
 Future<Uint8List> quotationPdfBytes(Quotation q) async {
   final lh = await loadLetterhead();
-  return buildQuotationPdf(q, header: lh.header, footer: lh.footer);
+  return buildQuotationPdf(q, header: lh.header, footer: lh.footer, cover: lh.cover);
 }
 
 Future<Uint8List> quotationDocxBytes(Quotation q) async {
   final lh = await loadLetterhead();
-  return buildQuotationDocx(q, header: lh.header, footer: lh.footer);
+  return buildQuotationDocx(q, header: lh.header, footer: lh.footer, cover: lh.cover);
 }
 
 /// Keeps a copy in the app's Quotations folder (phones only) and returns the path, or '' on the web.

@@ -167,6 +167,8 @@ export function sanitizeRecord(kind, input) {
         category: str(o.category, 40) || 'Travel / fuel',
         km: num(o.km, 0, 100000, 0),
         amount: num(o.amount, 0, 100000000, 0),
+        rate: num(o.rate, 0, 1000, 3),
+        proofs: Math.round(num(o.proofs, 0, 6, 0)),
         notes: str(o.notes, 400),
         status: str(o.status, 20) || 'Submitted',
       };

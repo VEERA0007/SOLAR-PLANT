@@ -1,14 +1,15 @@
 // The "database": a directory file (people, office, hierarchy) and one records file per person.
 import { emptyRecords, normalizeMobile } from './validate.mjs';
 
-export const DEFAULT_HIERARCHY = [
-  'Managing Director & CEO',
-  'Vice President - Solar EPC',
-  'Regional Head - South Zone',
-  'Solar Manager',
-  'Senior Solar Sales Executives',
-  'Site Engineers & Installation Technicians',
-].map((designation) => ({ designation, name: '' }));
+// Top of the company first. BDE reports to the Sales Manager, who reports to the Vice President,
+// who reports to the CEO / MD.
+export const DEFAULT_HIERARCHY = ['CEO / MD', 'Vice President', 'Sales Manager', 'BDE'].map((designation) => ({ designation, name: '' }));
+
+// The lists earlier versions of this server shipped with. A directory that still holds one of
+// them (nobody edited it) moves to the current list.
+const OLD_DEFAULT_HIERARCHIES = [
+  ['Managing Director & CEO', 'Vice President - Solar EPC', 'Regional Head - South Zone', 'Solar Manager', 'Senior Solar Sales Executives', 'Site Engineers & Installation Technicians'],
+];
 
 function seedUsers() {
   const now = new Date().toISOString();
@@ -21,8 +22,8 @@ function seedUsers() {
     },
     9533334645: {
       mobile: '9533334645', role: 'employee', name: 'Veera Prasad', email: 'testing@gmail.com',
-      designation: 'Solar Manager', department: 'Solar EPC & Field Operations', branch: 'Hyderabad Regional Hub',
-      territory: 'Telangana & Andhra Pradesh', employeeId: 'EMP-SOL-0104', reportingTo: 'Regional Head - South Zone',
+      designation: 'Sales Manager', department: 'Sales', branch: 'Hyderabad Regional Hub',
+      territory: 'Telangana & Andhra Pradesh', employeeId: 'EMP-SOL-0104', reportingTo: 'Vice President',
       joined: '2023-06-15', emergencyContact: '+91 98480 22190', shift: '09:30 AM - 06:30 PM IST', isManager: true,
       active: true, usc: '', address: '', plant: null, notes: '', createdAtIso: now, updatedAtIso: now,
     },
@@ -47,6 +48,12 @@ export class Db {
     }
     dir.users = dir.users && typeof dir.users === 'object' ? dir.users : {};
     dir.hierarchy = Array.isArray(dir.hierarchy) ? dir.hierarchy : DEFAULT_HIERARCHY;
+    const names = dir.hierarchy.map((r) => r && r.designation);
+    const untouched = OLD_DEFAULT_HIERARCHIES.some((old) => old.length === names.length && old.every((d, i) => d === names[i]) && dir.hierarchy.every((r) => !r.name));
+    if (untouched) {
+      dir.hierarchy = DEFAULT_HIERARCHY;
+      fresh = true; // save the change
+    }
     dir.seq = dir.seq && typeof dir.seq === 'object' ? dir.seq : { quotes: {} };
     dir.seq.quotes = dir.seq.quotes || {};
     this.dir = dir;

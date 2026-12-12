@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_plant/core/attendance_logic.dart';
 import 'package:solar_plant/core/calc.dart';
 import 'package:solar_plant/core/quotation.dart';
+import 'package:solar_plant/export/quotation_content.dart';
 import 'package:solar_plant/export/quotation_share.dart';
 
 Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', String place = 'Kukatpally, Hyderabad', String title = ''}) {
@@ -26,6 +28,40 @@ Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', Stri
   return Quotation.build(input);
 }
 
+/// All the words on the 5 pages after the cover.
+String _pagesText(Quotation q) {
+  final b = StringBuffer();
+  for (final page in quotationPages(q)) {
+    for (final x in page) {
+      if (x is QBanner) {
+        b.writeln('${x.tagline} ${x.title}');
+      } else if (x is QHeading) {
+        b.writeln(x.text);
+      } else if (x is QSub) {
+        b.writeln(x.text);
+      } else if (x is QPara) {
+        b.writeln(x.text);
+      } else if (x is QBullets) {
+        b.writeln(x.items.join('\n'));
+      } else if (x is QKv) {
+        for (final r in x.rows) {
+          b.writeln('${r.$1} ${r.$2}');
+        }
+      } else if (x is QTable) {
+        b.writeln(x.headers.join(' '));
+        for (final r in x.rows) {
+          b.writeln(r.join(' '));
+        }
+      } else if (x is QBars) {
+        b.writeln('${x.title} ${x.aName} ${x.bName}');
+      }
+    }
+  }
+  return b.toString();
+}
+
+int _count(String text, Pattern p) => p.allMatches(text).length;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -45,26 +81,95 @@ void main() {
       expect(q.grossCost, closeTo(r.cost, r.cost * 0.005));
       expect(q.netPayable, closeTo((q.grossCost - q.subsidy).clamp(0, double.infinity), 1));
     });
-    test('12 months, 25 years, payment stages add up to 100 %', () {
+    test('12 months, 25 years, payment milestones 10 / 85 / 5 add up to 100 %', () {
       expect(q.monthly.length, 12);
       expect(q.yearly.length, 25);
+      expect(q.stages.map((s) => s.pct).toList(), [10, 85, 5]);
       expect(q.stages.fold<int>(0, (a, s) => a + s.pct), 100);
       // the customer pays the gross amount in stages; the central subsidy is credited to the customer later
       expect(q.stages.fold<double>(0, (a, s) => a + s.amount), closeTo(q.grossCost, 5));
     });
-    test('bill of materials is filled and numbered', () {
-      expect(q.bom.length, greaterThanOrEqualTo(10));
+    test('bill of materials is the 14 balance-of-system items, filled and numbered', () {
+      expect(q.bom.length, 14);
+      expect(q.bom.first.component, 'ACDB');
+      expect(q.bom.last.component, 'Hardware');
       for (var i = 0; i < q.bom.length; i++) {
         expect(q.bom[i].slNo, i + 1);
         expect(q.bom[i].component, isNotEmpty);
       }
     });
-    test('heading line carries the plant title, place and mobile', () {
-      expect(q.headline, contains('Kukatpally, Hyderabad'));
-      expect(q.headline, contains('9876543210'));
-      expect(q.headline, contains('kW'));
-      final custom = _quote(title: '5 kWp Rooftop Plant for Ravi');
-      expect(custom.headline.startsWith('5 kWp Rooftop Plant for Ravi'), true);
+    test('the project name follows the customer unless one is typed', () {
+      expect(q.title, 'Ravi Kumar Solar Power Plant');
+      expect(_quote(name: 'Pothulapati Ramalingeshwara Sharma').title, 'Sharma Solar Power Plant');
+      expect(_quote(title: 'Ravi Residence 5 kW').title, 'Ravi Residence 5 kW');
+      expect(_quote(name: '').title, contains('Rooftop Solar Plant')); // no customer yet: the size based name
+    });
+    test('the cover carries the project, size, customer, mobile, address and date', () {
+      final c = coverOf(q);
+      expect(c.rows.map((r) => r.$1).toList(), ['PROJECT NAME', 'PROJECT SIZE', 'CUSTOMER NAME', 'MOBILE NUMBER']);
+      expect(c.rows[0].$2, 'RAVI KUMAR SOLAR POWER PLANT');
+      expect(c.rows[1].$2, contains('KW DCR ON-GRID ROOFTOP SOLAR'));
+      expect(c.rows[2].$2, 'RAVI KUMAR');
+      expect(c.rows[3].$2, '9876543210');
+      expect(c.address, 'Kukatpally, Hyderabad');
+      expect(c.date, matches(RegExp(r'^DATE: \d{2}-\d{2}-\d{4}$')));
+    });
+    test('long cover text is shrunk to fit the box, then cut', () {
+      final short = coverFit(': SHORT');
+      expect(short.size, 12);
+      final mid = coverFit(': ${'A' * 40}');
+      expect(mid.size, lessThan(12));
+      expect(mid.size, greaterThanOrEqualTo(8));
+      final huge = coverFit(': ${'B' * 200}');
+      expect(huge.size, 8);
+      expect(huge.text.endsWith('...'), true);
+      expect(huge.text.length * 0.6 * huge.size, lessThanOrEqualTo(288.001));
+    });
+    test('every fact is written once: nothing from the cover or the price is repeated on the other pages', () {
+      final text = _pagesText(q);
+      // the cover owns the customer, place, mobile and project name
+      expect(text, isNot(contains('Ravi Kumar')));
+      expect(text, isNot(contains('Kukatpally')));
+      expect(text, isNot(contains('9876543210')));
+      // validity, cancellation, GST split, warranties, the 150 kmph rating and the works address: once each
+      expect(_count(text, RegExp(r'21 days')), 1);
+      expect(_count(text, 'Order cancellation'), 1);
+      expect(_count(text, 'forfeited'), 1);
+      expect(_count(text, '5% on 70%'), 1);
+      expect(_count(text, '12 years manufacturer warranty'), 1);
+      expect(_count(text, '8 years standard manufacturer warranty'), 1);
+      expect(_count(text, '150 kmph'), 1);
+      expect(_count(text, 'Jeedimetla'), 1);
+      expect(_count(text, 'Madhura Nagar'), 0); // the letterhead footer already prints the office address
+      // the net amount is in the price schedule only
+      expect(_count(text, inr(q.netPayable)), 1);
+      expect(_count(text, 'PM Surya Ghar subsidy'), lessThanOrEqualTo(2));
+    });
+    test('a commercial connection gets no subsidy', () {
+      final e = EstimateInput(mode: 'bill', monthlyBill: 40000, tariff: 9, yieldPerKwDay: 4.3, dcr: true, subsidy: true, category: 'commercial');
+      final first = calculate(e);
+      e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+      final c = Quotation.build(quotationFromEstimate(e: e, r: calculate(e), customerName: 'Jagan', consumerCategory: 'Industrial'));
+      expect(c.i.consumerCategory, 'Industrial');
+      expect(c.subsidy, 0);
+      expect(c.netPayable, closeTo(c.grossCost, 1));
+      final text = _pagesText(c);
+      expect(text, contains('Not Applicable'));
+      expect(text, contains('Industrial'));
+    });
+    test('the contact is the employee who made the quotation', () {
+      final text = _pagesText(q);
+      expect(text, contains('Solar Manager'));
+      expect(text, contains('+91 95333 34645'));
+      expect(text, isNot(contains('contact@gensolar.in'))); // the letterhead already has the company e-mail
+    });
+    test('the date, the validity date and the roof area follow the quotation', () {
+      final i = q.i.copy()..dateLabel = '07 Dec 2026';
+      final d = Quotation.build(i);
+      expect(dashDate(d.issueDate), '07-12-2026');
+      expect(dayMonthYear(d.validUntil), '28 Dec 2026');
+      expect(d.roofSqFt % 5, 0);
+      expect(d.roofSqFt, closeTo(d.capacityKwp * kRoofSqFtPerKwp, 3));
     });
     test('file name uses quote number, customer and size', () {
       expect(q.fileBase, startsWith('GS-TEST-001_Ravi_Kumar_'));
@@ -73,27 +178,46 @@ void main() {
   });
 
   group('files', () {
-    test('the PDF is a real PDF, longer than a page, and the Word file is a valid docx', () async {
+    test('the PDF is exactly 6 pages, and the Word file is a valid docx with the same words', () async {
       final q = _quote();
       final pdf = await quotationPdfBytes(q);
       expect(String.fromCharCodes(pdf.sublist(0, 5)), '%PDF-');
-      expect(pdf.length, greaterThan(20000));
+      expect(pdf.length, greaterThan(100000)); // the cover picture is in it
+      final pages = RegExp(r'/Type\s*/Page(?![A-Za-z])').allMatches(String.fromCharCodes(pdf)).length;
+      expect(pages, 6, reason: 'cover + 5 pages');
       final docx = await quotationDocxBytes(q);
       final zip = ZipDecoder().decodeBytes(docx);
       final names = zip.files.map((f) => f.name).toSet();
-      expect(names, containsAll(['[Content_Types].xml', 'word/document.xml']));
-      final doc = String.fromCharCodes(zip.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>);
-      // the same numbers as the quotation object
-      expect(doc, contains('Ravi Kumar'));
+      expect(names, containsAll(['[Content_Types].xml', 'word/document.xml', 'word/media/cover.jpg', 'word/media/letterhead-header.png']));
+      final doc = utf8.decode(zip.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>);
+      // the cover details are written on the picture
+      expect(doc, contains('RAVI KUMAR SOLAR POWER PLANT'));
       expect(doc, contains('Kukatpally, Hyderabad'));
+      expect(doc, contains('PROJECT NAME'));
+      // the cover is a section of its own; only one page break per page after it
+      expect(_count(doc, '<w:sectPr>'), 2);
+      expect(_count(doc, '<w:br w:type="page"/>'), 4);
+      // the same numbers as the quotation object
+      expect(doc, contains(inr(q.netPayable)));
       // year-wise chart sits below the month-wise chart
-      expect(doc, contains('Year 25'));
-      expect(doc.indexOf('Year 1'), greaterThan(doc.indexOf('Dec')));
+      expect(doc.indexOf('Year-wise'), greaterThan(doc.indexOf('Month-wise')));
+      expect(doc, contains('Y25'));
+      expect(doc, isNot(contains('contact@gensolar.in')));
 
       // keep samples so the CI job can render them and attach the pictures
       final dir = Directory('quote_samples')..createSync(recursive: true);
       File('${dir.path}/quotation.pdf').writeAsBytesSync(pdf);
       File('${dir.path}/quotation.docx').writeAsBytesSync(Uint8List.fromList(docx));
+    });
+
+    test('a long name, title and address still make 6 pages', () async {
+      final q = _quote(
+        name: 'Pothulapati Ramalingeshwara Venkata Sharma and Sons Traders',
+        place: 'Flat No. 402, Sri Sai Residency, Road No. 12, Banjara Hills, Near City Center Mall, Hyderabad, Telangana 500034',
+        title: 'Sri Sai Residency Common Area Rooftop Solar Power Plant Phase Two',
+      );
+      final pdf = await quotationPdfBytes(q);
+      expect(RegExp(r'/Type\s*/Page(?![A-Za-z])').allMatches(String.fromCharCodes(pdf)).length, 6);
     });
 
     test('a quotation without customer details still builds', () async {

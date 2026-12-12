@@ -82,6 +82,10 @@ class UscBillResult {
   final double avgMonthlyBill;
   final double? contractedLoadKw;
   final String phaseType;
+
+  /// The connection category as the portal words it ("Domestic", "Commercial", ...); empty when it
+  /// did not say. Read with [connectionCategoryFrom].
+  final String category;
   final String billDate;
   final String ebillUrl;
   final List<UscMonthEntry> history;
@@ -102,6 +106,7 @@ class UscBillResult {
     this.avgMonthlyBill = 0,
     this.contractedLoadKw,
     this.phaseType = '',
+    this.category = '',
     this.billDate = '',
     this.ebillUrl = '',
     this.history = const [],
@@ -605,6 +610,7 @@ class BackendService {
       final address = (liveBill['consumerAddress'] ?? j['address'] ?? consumer['address'] ?? '').toString();
       final contractedLoadKw = _optDouble(liveBill['contractedLoadKw'] ?? j['sanctionedLoadKw']);
       final phaseType = (liveBill['phaseType'] ?? j['phaseType'] ?? '').toString();
+      final categoryText = (liveBill['consumerCategory'] ?? liveBill['category'] ?? consumer['category'] ?? j['consumerCategory'] ?? '').toString();
       final billDate = (liveBill['billDate'] ?? '').toString();
       final ebillUrl = (liveBill['viewEbillUrl'] ?? '').toString();
       final msg = (j['message'] ?? '').toString();
@@ -621,6 +627,7 @@ class BackendService {
         avgMonthlyBill: avgBill,
         contractedLoadKw: contractedLoadKw,
         phaseType: phaseType,
+        category: categoryText,
         billDate: billDate,
         ebillUrl: ebillUrl,
         history: history,

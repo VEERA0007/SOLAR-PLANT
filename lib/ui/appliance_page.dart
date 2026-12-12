@@ -150,7 +150,7 @@ class _AppliancePageState extends State<AppliancePage> {
   Future<void> _shareProposal() async {
     _saveHistory();
     try {
-      final bytes = await buildApplianceProposal(an: an, items: items, brand: s.brand, label: s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal', tariff: s.unitPrice);
+      final bytes = await buildApplianceProposal(an: an, items: items, brand: s.proposalBrand, label: s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal', tariff: s.unitPrice);
       await shareApplianceProposal(bytes, s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal');
     } catch (e) {
       if (mounted) toast(context, 'Could not create the PDF: $e');
@@ -162,7 +162,7 @@ class _AppliancePageState extends State<AppliancePage> {
     final li = [for (final a in list) LoadItem(a.name, a.watts, a.qty, a.hours, a.start, backup: a.backup)];
     final a2 = analyze(items: li, cfg: r.cfg, rates: s.rates, yieldPerKwp: s.locationYield, tariff: s.unitPrice);
     try {
-      final bytes = await buildApplianceProposal(an: a2, items: li, brand: s.brand, label: r.label, tariff: s.unitPrice);
+      final bytes = await buildApplianceProposal(an: a2, items: li, brand: s.proposalBrand, label: r.label, tariff: s.unitPrice);
       await shareApplianceProposal(bytes, r.label);
     } catch (e) {
       if (mounted) toast(context, 'Could not create the PDF: $e');

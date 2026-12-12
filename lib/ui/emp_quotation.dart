@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/calc.dart';
+import '../core/connection_category.dart';
 import '../core/emp_data.dart';
 import '../core/quotation.dart';
 import '../core/store.dart';
@@ -169,8 +170,8 @@ class _QuotationPageState extends State<QuotationPage> {
                       TextField(controller: place, textCapitalization: TextCapitalization.words, decoration: plainField().copyWith(hintText: 'Area, city')),
                       const FieldLabel('USC number (optional)'),
                       TextField(controller: usc, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 -]'))], decoration: plainField()),
-                      const FieldLabel('Plant title (leave empty for automatic)'),
-                      TextField(controller: title, decoration: plainField().copyWith(hintText: defaultPlantTitle(quote.capacityKwp, standard, system))),
+                      const FieldLabel('Project name (leave empty for automatic)'),
+                      TextField(controller: title, decoration: plainField().copyWith(hintText: autoPlantTitle(name.text, quote.capacityKwp, standard, system))),
                     ]),
                   ),
                   SectionCard(
@@ -218,6 +219,14 @@ class _QuotationPageState extends State<QuotationPage> {
                         Expanded(
                           child: _drop('Category', category, const ['Residential', 'Commercial', 'Industrial'], (v) {
                             category = v;
+                            final conn = v.toLowerCase();
+                            // the tariff depends on the kind of connection, and only a residential one gets the subsidy
+                            if (s.book != null) {
+                              final u = _d(units, 0);
+                              final m = s.st.cat(tariffCategoryOf(conn)).marginal(u > 0 ? u : 1);
+                              tariff.text = trimNum(double.parse(m.toStringAsFixed(2)));
+                            }
+                            subsidy = subsidyAllowedFor(conn);
                             setState(() {});
                           }),
                         ),
