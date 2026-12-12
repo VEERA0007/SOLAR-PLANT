@@ -9,7 +9,7 @@ import 'package:solar_plant/core/quotation.dart';
 import 'package:solar_plant/export/quotation_content.dart';
 import 'package:solar_plant/export/quotation_share.dart';
 
-Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', String place = 'Kukatpally, Hyderabad', String title = ''}) {
+Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', String place = 'Kukatpally, Hyderabad', String title = '', bool gstOn = true}) {
   final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
   final first = calculate(e);
   e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
@@ -22,6 +22,7 @@ Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', Stri
     customerMobile: mobile,
     sitePlace: place,
     plantTitle: title,
+    gstOn: gstOn,
     preparedBy: 'Solar Manager',
     preparedByMobile: '9533334645',
   );
@@ -54,6 +55,10 @@ String _pagesText(Quotation q) {
         }
       } else if (x is QBars) {
         b.writeln('${x.title} ${x.aName} ${x.bName}');
+      } else if (x is QSteps) {
+        for (final st in x.steps) {
+          b.writeln('${st.$1} ${st.$2}');
+        }
       }
     }
   }
@@ -224,6 +229,83 @@ void main() {
       final q = _quote(name: '', mobile: '', place: '');
       expect((await quotationPdfBytes(q)).length, greaterThan(10000));
       expect((await quotationDocxBytes(q)).length, greaterThan(5000));
+    });
+  });
+
+  group('GST switch, green headings and the 5 steps', () {
+    test('GST on: the price schedule has the GST row and the total is inclusive of GST', () {
+      final q = _quote();
+      expect(q.i.gstOn, true);
+      expect(q.gstAmount, greaterThan(0));
+      final text = _pagesText(q);
+      expect(text, contains('Composite GST (8.9%'));
+      expect(text, contains('inclusive of GST'));
+      expect(text, isNot(contains('GST is not included')));
+    });
+
+    test('GST off: no GST row, the total is excluding GST and is the basic cost', () {
+      final on = _quote();
+      final off = _quote(gstOn: false);
+      expect(off.gstAmount, 0);
+      expect(off.grossCost, off.basicCost);
+      expect(off.basicCost, on.basicCost, reason: 'the rate before GST does not change with the switch');
+      expect(off.grossCost, lessThan(on.grossCost));
+      final text = _pagesText(off);
+      expect(text, isNot(contains('Composite GST')));
+      expect(text, contains('excluding GST'));
+      expect(text, isNot(contains('inclusive of GST')));
+      expect(text, contains('GST is not included in this price'));
+      expect(_count(text, inr(off.netPayable)), 1, reason: 'the net amount is still written once');
+    });
+
+    test('the switch is saved with the quotation; older saved quotations stay GST on', () {
+      final off = _quote(gstOn: false);
+      final back = QuotationInput.fromJson(off.i.toJson());
+      expect(back.gstOn, false);
+      final j = off.i.toJson()..remove('gstOn');
+      expect(QuotationInput.fromJson(j).gstOn, true);
+    });
+
+    test('the page of the 5 steps carries a designed strip of 5 steps, in order', () {
+      final q = _quote();
+      final blocks = [for (final page in quotationPages(q)) ...page];
+      final steps = blocks.whereType<QSteps>().toList();
+      expect(steps.length, 1);
+      expect(steps.first.steps.map((e) => e.$1).toList(), [
+        'Instant Estimate',
+        'Confirm Order',
+        'Approve Proposal and DISCOM',
+        'Track Installation',
+        'Monitor Live Performance',
+      ]);
+      for (final st in steps.first.steps) {
+        expect(st.$2.length, greaterThan(10), reason: 'every step has a line of detail');
+      }
+      // the plain arrow line is gone
+      expect(_pagesText(q), isNot(contains('->')));
+    });
+
+    test('the Word file uses one green behind every heading, table head and the banner; no navy or blue fills', () async {
+      final docx = await quotationDocxBytes(_quote());
+      final zip = ZipDecoder().decodeBytes(docx);
+      final doc = utf8.decode(zip.files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>);
+      expect(doc, contains('w:fill="0E745C"'));
+      expect(doc, isNot(contains('w:fill="0F2942"')), reason: 'no navy banner or heading');
+      expect(doc, isNot(contains('w:fill="0369A1"')), reason: 'no blue heading');
+      expect(doc, isNot(contains('w:fill="047857"')), reason: 'the old green is gone');
+      for (var i = 1; i <= 5; i++) {
+        expect(doc, contains('STEP $i'));
+      }
+      expect(doc, contains('Instant Estimate'));
+      expect(doc, contains('Monitor Live Performance'));
+    });
+
+    test('GST off still gives exactly 6 PDF pages and a valid Word file', () async {
+      final q = _quote(gstOn: false);
+      final pdf = await quotationPdfBytes(q);
+      expect(RegExp(r'/Type\s*/Page(?![A-Za-z])').allMatches(String.fromCharCodes(pdf)).length, 6);
+      final doc = utf8.decode(ZipDecoder().decodeBytes(await quotationDocxBytes(q)).files.firstWhere((f) => f.name == 'word/document.xml').content as List<int>);
+      expect(doc, contains('excluding GST'));
     });
   });
 

@@ -77,7 +77,7 @@ class _Empty extends StatelessWidget {
           const Text('No inverter connected', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(
-            'Log in with the manufacturer website account, or use API integration. One account can bring in every plant it holds.',
+            'Log in with the manufacturer website account. One account can bring in every plant it holds.',
             textAlign: TextAlign.center,
             style: TextStyle(color: C.mute, fontSize: 13, height: 1.35),
           ),

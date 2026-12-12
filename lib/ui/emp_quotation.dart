@@ -31,6 +31,7 @@ class _QuotationPageState extends State<QuotationPage> {
   String standard = 'DCR', system = 'On-Grid', phase = '1-Phase', category = 'Residential';
   int panelWp = 540;
   bool subsidy = true;
+  bool gstOn = true; // the GST switch
   bool rateAuto = true, phaseAuto = true;
 
   AppState get s => widget.state;
@@ -55,6 +56,7 @@ class _QuotationPageState extends State<QuotationPage> {
       category = i.consumerCategory;
       panelWp = _panelChoices.contains(i.panelWp) ? i.panelWp : 540;
       subsidy = i.subsidy;
+      gstOn = i.gstOn;
       rateAuto = false;
       phaseAuto = false;
     }
@@ -104,6 +106,7 @@ class _QuotationPageState extends State<QuotationPage> {
       panelCount: panels,
       ratePerKw: math.max(1, _d(rate, 55000)),
       gstPercent: _d(gst, 8.9).clamp(0, 28).toDouble(),
+      gstOn: gstOn,
       subsidy: subsidy,
       monthlyUnits: math.max(0, _d(units, 0)),
       tariff: math.max(0.1, _d(tariff, 7.5)),
@@ -245,8 +248,16 @@ class _QuotationPageState extends State<QuotationPage> {
                           }),
                         ),
                         const SizedBox(width: 10),
-                        Expanded(child: _num('GST %', gst)),
+                        Expanded(child: Opacity(opacity: gstOn ? 1 : .45, child: IgnorePointer(ignoring: !gstOn, child: _num('GST %', gst)))),
                       ]),
+                      SwitchListTile(
+                        key: const ValueKey('gst-switch'),
+                        contentPadding: EdgeInsets.zero,
+                        value: gstOn,
+                        onChanged: (v) => setState(() => gstOn = v),
+                        title: Text('GST ${trimNum(_d(gst, 8.9))}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        subtitle: Text(gstOn ? 'On: GST is added to the price' : 'Off: the quotation is priced without GST', style: TextStyle(color: C.mute, fontSize: 12)),
+                      ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         value: subsidy,
@@ -272,7 +283,7 @@ class _QuotationPageState extends State<QuotationPage> {
                     border: C.orange,
                     padding: const EdgeInsets.all(14),
                     child: Column(children: [
-                      _line('Gross cost (incl. GST)', inr(quote.grossCost)),
+                      _line(gstOn ? 'Gross cost (incl. GST)' : 'Total cost (without GST)', inr(quote.grossCost)),
                       _line('Subsidy', quote.subsidy > 0 ? '- ${inr(quote.subsidy)}' : 'Not applicable'),
                       _line('Net payable', inr(quote.netPayable), strong: true),
                       _line('Generation per year', '${groupIndian(quote.annualGen)} kWh'),

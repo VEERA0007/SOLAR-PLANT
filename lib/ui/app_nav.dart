@@ -93,8 +93,11 @@ class _TabStackState extends State<TabStack> with SingleTickerProviderStateMixin
 
 /// Floating bottom bar, in the style of a payments app: a rounded capsule with a yellow-to-green
 /// edge that sits a fixed distance above the bottom of the screen. The middle tab is a round yellow
-/// button; the other tabs are line icons with a label, and the tab you are on gets a soft grey
-/// highlight, an orange icon and an orange label. The highlight slides between tabs.
+/// button; the other tabs are line icons, and the tab you are on gets a soft grey highlight, an orange
+/// icon and an orange label. The highlight slides between tabs.
+///
+/// Every tab, the round button included, is built on the same two lines: the icons (and the middle of the
+/// round button) sit on one line, and every label starts on the line below.
 class AppNavBar extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTap;
@@ -102,15 +105,18 @@ class AppNavBar extends StatelessWidget {
   const AppNavBar({super.key, required this.index, required this.onTap, required this.items});
 
   /// Height of the capsule, the gap between it and the screen edges, and the width of its coloured edge.
-  static const height = 68.0;
+  static const height = 74.0;
   static const sideGap = 12.0;
   static const bottomGap = 12.0;
   static const edge = 2.0;
   static const centreSlotW = 68.0;
-  static const centreSize = 54.0;
-  static const pillH = 56.0;
+  static const centreSize = 38.0;
+  static const pillH = 64.0;
   static const _icon = 25.0;
-  static const _labelGap = 2.0;
+  // the line the icons sit on: its middle is the middle of every icon and of the round button
+  static const topPad = 5.0;
+  static const iconRowH = 38.0;
+  static const _labelGap = 0.0;
   // room for two lines of label, so a two-word name (Appliance / Analysis) sits on two rows
   static const _labelH = 27.0;
 
@@ -187,7 +193,7 @@ class AppNavBar extends StatelessWidget {
                         bottom: 0,
                         width: i == centre ? centreSlotW : slot,
                         child: i == centre
-                            ? _CentreItem(item: items[i], selected: i == index, onTap: () => onTap(i))
+                            ? _CentreItem(item: items[i], selected: i == index, fontSize: fs, onTap: () => onTap(i))
                             : _Item(item: items[i], selected: i == index, fontSize: fs, dark: dark, onTap: () => onTap(i)),
                       ),
                   ]);
@@ -202,11 +208,13 @@ class AppNavBar extends StatelessWidget {
 }
 
 /// The round yellow button in the middle. The tab you are on gets an orange ring and grows a little.
+/// It sits on the same icon line as the other tabs, with its label on the same label line.
 class _CentreItem extends StatelessWidget {
   final NavItem item;
   final bool selected;
+  final double fontSize;
   final VoidCallback onTap;
-  const _CentreItem({required this.item, required this.selected, required this.onTap});
+  const _CentreItem({required this.item, required this.selected, required this.fontSize, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -221,24 +229,68 @@ class _CentreItem extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: Center(
-            child: AnimatedScale(
-              scale: selected ? 1.07 : 1,
-              duration: kTabAnim,
-              curve: kTabCurve,
-              child: AnimatedContainer(
-                duration: kTabAnim,
-                curve: kTabCurve,
-                width: AppNavBar.centreSize,
-                height: AppNavBar.centreSize,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kBrandYellowSoft, kBrandYellow]),
-                  border: Border.all(color: selected ? brandOrange(dark) : Colors.transparent, width: 3),
-                  boxShadow: [BoxShadow(color: kBrandYellow.withValues(alpha: .45), blurRadius: 10, offset: const Offset(0, 3))],
+          child: Column(children: [
+            const SizedBox(height: AppNavBar.topPad),
+            SizedBox(
+              height: AppNavBar.iconRowH,
+              child: Center(
+                child: AnimatedScale(
+                  scale: selected ? 1.07 : 1,
+                  duration: kTabAnim,
+                  curve: kTabCurve,
+                  child: AnimatedContainer(
+                    duration: kTabAnim,
+                    curve: kTabCurve,
+                    width: AppNavBar.centreSize,
+                    height: AppNavBar.centreSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kBrandYellowSoft, kBrandYellow]),
+                      border: Border.all(color: selected ? brandOrange(dark) : Colors.transparent, width: 2.5),
+                      boxShadow: [BoxShadow(color: kBrandYellow.withValues(alpha: .45), blurRadius: 8, offset: const Offset(0, 2))],
+                    ),
+                    child: Icon(item.icon, size: 21, color: kBrandInk),
+                  ),
                 ),
-                child: Icon(item.icon, size: 27, color: kBrandInk),
               ),
+            ),
+            const SizedBox(height: AppNavBar._labelGap),
+            _NavLabel(label: item.label, selected: selected, fontSize: fontSize, dark: dark),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tab name under its icon: always the same box, so one row and two rows start on the same line.
+class _NavLabel extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final double fontSize;
+  final bool dark;
+  const _NavLabel({required this.label, required this.selected, required this.fontSize, required this.dark});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final idle = cs.onSurface.withValues(alpha: .82);
+    final orange = brandOrange(dark);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: SizedBox(
+        height: AppNavBar._labelH,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 220),
+              // Built on the ambient style so the app's font carries through the animation.
+              style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, height: 1.1, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? orange : idle),
+              textAlign: TextAlign.center,
+              // A name of two words goes on two rows: "Appliance" over "Analysis".
+              child: Text(navLabelRows(label), maxLines: 2, textAlign: TextAlign.center, textScaler: TextScaler.noScaling),
             ),
           ),
         ),
@@ -268,35 +320,45 @@ class _Item extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppNavBar.pillH / 2),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: selected ? 1 : 0),
-            duration: kTabAnim,
-            curve: kTabCurve,
-            builder: (context, v, _) => Icon(item.icon, size: AppNavBar._icon, color: Color.lerp(idle, orange, v)),
-          ),
-          const SizedBox(height: AppNavBar._labelGap),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: SizedBox(
-              height: AppNavBar._labelH,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 220),
-                    // Built on the ambient style so the app's font carries through the animation.
-                    style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, height: 1.1, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? orange : idle),
-                    textAlign: TextAlign.center,
-                    // A name of two words goes on two rows: "Appliance" over "Analysis".
-                    child: Text(navLabelRows(item.label), maxLines: 2, textAlign: TextAlign.center, textScaler: TextScaler.noScaling),
-                  ),
-                ),
+        child: Column(children: [
+          const SizedBox(height: AppNavBar.topPad),
+          SizedBox(
+            height: AppNavBar.iconRowH,
+            child: Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: selected ? 1 : 0),
+                duration: kTabAnim,
+                curve: kTabCurve,
+                builder: (context, v, _) => Icon(item.icon, size: AppNavBar._icon, color: Color.lerp(idle, orange, v)),
               ),
             ),
           ),
+          const SizedBox(height: AppNavBar._labelGap),
+          _NavLabel(label: item.label, selected: selected, fontSize: fontSize, dark: dark),
         ]),
+      ),
+    );
+  }
+}
+
+/// Slides the bottom bar out of the way while the keyboard is open or the page is being scrolled down,
+/// and brings it back as soon as the page is scrolled up (or the keyboard closes). [child] is the bar.
+class AutoHideBar extends StatelessWidget {
+  final bool visible;
+  final Widget child;
+  const AutoHideBar({super.key, required this.visible, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final show = visible && !keyboard;
+    return ClipRect(
+      child: AnimatedAlign(
+        alignment: Alignment.topCenter,
+        heightFactor: show ? 1.0 : 0.0,
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : kTabAnim,
+        curve: kTabCurve,
+        child: child,
       ),
     );
   }

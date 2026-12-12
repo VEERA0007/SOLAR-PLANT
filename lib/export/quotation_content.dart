@@ -7,7 +7,8 @@ import '../core/quotation.dart';
 ///
 /// A quotation is 6 pages: the cover (see [coverOf]) and the 5 pages from [quotationPages].
 
-enum QTone { navy, green, blue }
+/// The one green used behind every heading, table head and highlight row (the green of the cover page).
+const kQuoteGreen = 0x0E745C;
 
 sealed class QBlock {
   const QBlock();
@@ -19,10 +20,10 @@ class QBanner extends QBlock {
   const QBanner(this.tagline, this.title);
 }
 
+/// A section heading: white text on a green bar.
 class QHeading extends QBlock {
   final String text;
-  final QTone tone;
-  const QHeading(this.text, [this.tone = QTone.navy]);
+  const QHeading(this.text);
 }
 
 /// A green sub heading inside a section.
@@ -56,8 +57,7 @@ class QTable extends QBlock {
   final Set<int> boldRows;
   final int? barRow; // a full green row (the net amount)
   final Set<int> rightCols;
-  final QTone tone;
-  const QTable(this.headers, this.rows, this.shares, {this.boldRows = const {}, this.barRow, this.rightCols = const {}, this.tone = QTone.navy});
+  const QTable(this.headers, this.rows, this.shares, {this.boldRows = const {}, this.barRow, this.rightCols = const {}});
 }
 
 enum QBarScheme { usageSolar, solarUsage }
@@ -69,6 +69,12 @@ class QBars extends QBlock {
   final List<double> a, b;
   final QBarScheme scheme;
   const QBars(this.title, this.aName, this.bName, this.labels, this.a, this.b, this.scheme);
+}
+
+/// The steps to go solar as a designed strip: a numbered circle, a title and one line of detail for each step.
+class QSteps extends QBlock {
+  final List<(String, String)> steps;
+  const QSteps(this.steps);
 }
 
 class QGap extends QBlock {
@@ -138,6 +144,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
   final yieldDay = p.yieldPerKwDay;
   final gstSplit = (p.gstPercent - 8.9).abs() < 0.001 ? ' - 5% on 70% + 18% on 30%' : '';
   final subsidy = q.subsidy > 0;
+  final gstOn = p.gstOn;
 
   // ---- page 2: proposal details, savings, about
   final page2 = <QBlock>[
@@ -186,26 +193,33 @@ List<List<QBlock>> quotationPages(Quotation q) {
     const QPara("Our Mission: To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support."),
     const QPara("Our Vision: To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance."),
     const QSub('5 Steps to Go Solar'),
-    const QPara('1. Instant Estimate  ->  2. Confirm Order  ->  3. Approve Proposal and DISCOM  ->  4. Track Installation  ->  5. Monitor Live Performance'),
+    const QSteps([
+      ('Instant Estimate', 'Site survey, then size, cost and savings worked out for you'),
+      ('Confirm Order', 'Accept the proposal and place the order'),
+      ('Approve Proposal and DISCOM', 'Design sign-off, DISCOM feasibility and net-metering application'),
+      ('Track Installation', 'Material dispatch, installation and commissioning, step by step'),
+      ('Monitor Live Performance', 'Live generation and O&M alerts in the Gen Solar app'),
+    ]),
     const QGap(6),
     const QHeading('COMMERCIAL PRICE SCHEDULE (INR)'),
     QTable(
       const ['Description', 'Amount (INR)'],
       [
         ['Basic system price (supply, installation and commissioning)', inr(q.basicCost)],
-        ['Composite GST (${trimNum(p.gstPercent)}%$gstSplit)', '+ ${inr(q.gstAmount)}'],
-        ['Total contract value (inclusive of GST)', inr(q.grossCost)],
+        if (gstOn) ['Composite GST (${trimNum(p.gstPercent)}%$gstSplit)', '+ ${inr(q.gstAmount)}'],
+        [gstOn ? 'Total contract value (inclusive of GST)' : 'Total contract value (excluding GST)', inr(q.grossCost)],
         ['Less: PM Surya Ghar central subsidy (direct DBT to customer)', subsidy ? '- ${inr(q.subsidy)}' : 'Not Applicable'],
         ['EFFECTIVE NET CUSTOMER INVESTMENT', inr(q.netPayable)],
       ],
       const [5, 2],
-      boldRows: const {2},
-      barRow: 4,
+      boldRows: {gstOn ? 2 : 1},
+      barRow: gstOn ? 4 : 3,
       rightCols: const {1},
     ),
     const QGap(4),
     const QSub('Important Pricing and PM Surya Ghar Subsidy Notes'),
-    const QBullets([
+    QBullets([
+      if (!gstOn) 'GST is not included in this price. It is charged extra at the rate in force on the invoicing date.',
       'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above); RWA society: Rs. 18,000 per kW.',
       'The subsidy is credited directly to the customer bank account by DBT after the DISCOM commissioning inspection.',
     ]),
@@ -219,7 +233,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
       'Force majeure and jurisdiction: delivery timelines exclude force majeure or DISCOM policy delays. All disputes are subject to Hyderabad, Telangana jurisdiction.',
     ]),
     const QGap(4),
-    const QHeading('ANNEXURE A - SOLAR PV MODULES', QTone.green),
+    const QHeading('ANNEXURE A - SOLAR PV MODULES'),
     QKv([
       ('Manufacturer / make', 'PREMIER / WAAREE (Tier-1 MNRE ALMM approved)'),
       ('Quantity and rating', '${p.panelCount} panels x ${p.panelWp} Wp ${p.moduleStandard} bifacial'),
@@ -230,7 +244,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
 
   // ---- page 4: inverter, structure, bill of materials
   final page4 = <QBlock>[
-    const QHeading('ANNEXURE B - SOLAR INVERTER DETAILS', QTone.blue),
+    const QHeading('ANNEXURE B - SOLAR INVERTER DETAILS'),
     QKv([
       ('Manufacturer / make', 'Polycab'),
       ('Quantity', '1 unit'),
@@ -250,7 +264,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
       ('Structural warranty', '5 years warranty'),
     ]),
     const QGap(8),
-    const QHeading('BILL OF MATERIALS (BOM) - BALANCE OF SYSTEM', QTone.green),
+    const QHeading('BILL OF MATERIALS (BOM) - BALANCE OF SYSTEM'),
     const QPara('The modules, the inverter and the mounting structure are described in Annexures A, B and C.'),
     QTable(
       const ['S.No', 'Component', 'Specification', 'Make', 'Qty'],
@@ -258,13 +272,12 @@ List<List<QBlock>> quotationPages(Quotation q) {
         for (final b in q.bom) ['${b.slNo}', b.component, b.specification, b.make, b.qty],
       ],
       const [1, 3, 7, 2, 3.3],
-      tone: QTone.green,
     ),
   ];
 
   // ---- page 5: energy, charts, payment
   final page5 = <QBlock>[
-    const QHeading('ESTIMATED ENERGY GENERATION AND CHARTS', QTone.blue),
+    const QHeading('ESTIMATED ENERGY GENERATION AND CHARTS'),
     QKv([
       ('Benchmark generation', '~${trimNum(yieldDay)} units / kW / day (~${trimNum(yieldDay * 30)} units / kW / month)'),
       ('Site yield (daily / monthly)', '${trimNum(double.parse(q.dailyGen.toStringAsFixed(1)))} kWh / day  |  ${_perKwh(q.monthlyGen)} kWh / month'),
@@ -301,7 +314,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
   // ---- page 6: scope, contact, signatures
   final who = p.preparedBy.trim().isEmpty ? 'Gen Solar sales team' : '${p.preparedBy.trim()}${p.preparedByRole.trim().isEmpty ? '' : ' (${p.preparedByRole.trim()})'}';
   final page6 = <QBlock>[
-    const QHeading('SCOPE OF WORK', QTone.green),
+    const QHeading('SCOPE OF WORK'),
     const QSub('A. Handled by Gen Solar (Turnkey EPC)'),
     const QBullets([
       'Detailed site survey, rooftop shadow assessment and south-facing solar PV engineering design.',

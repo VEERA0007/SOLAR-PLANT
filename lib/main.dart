@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:tabler_icons_plus/tabler_icons_plus.dart';
 import 'core/firebase_phone_auth.dart';
 import 'core/i18n.dart';
@@ -154,6 +155,8 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
+  /// The bottom bar steps aside while a page is scrolled down (and while the keyboard is open).
+  bool _barShown = true;
   // Tabler line icons: one stroke weight and rounded ends across the whole bar.
   static const _icons = <int, IconData>{
     0: TablerIcons.home,
@@ -204,14 +207,29 @@ class _ShellState extends State<Shell> {
               child: ConstrainedBox(
                 // Phones and tablets keep a readable column; desktop windows use the full width.
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? double.infinity : 760),
-                child: TabStack(index: idx, children: [for (final i in vis) _page(i)]),
+                child: NotificationListener<UserScrollNotification>(
+                  onNotification: (n) {
+                    if (n.metrics.axis != Axis.vertical) return false;
+                    // scrolling down hides the bar, scrolling up (or being back at the top) shows it
+                    final show = n.direction == ScrollDirection.forward || n.metrics.pixels <= 24;
+                    if (n.direction != ScrollDirection.idle && show != _barShown) setState(() => _barShown = show);
+                    return false;
+                  },
+                  child: TabStack(index: idx, children: [for (final i in vis) _page(i)]),
+                ),
               ),
             ),
           ),
-          bottomNavigationBar: AppNavBar(
-            index: idx,
-            onTap: (i) => state.setTab(vis[i]),
-            items: [for (final i in vis) NavItem(_icons[i]!, tr(state.lang, _keys[i]!))],
+          bottomNavigationBar: AutoHideBar(
+            visible: _barShown,
+            child: AppNavBar(
+              index: idx,
+              onTap: (i) {
+                if (!_barShown) setState(() => _barShown = true);
+                state.setTab(vis[i]);
+              },
+              items: [for (final i in vis) NavItem(_icons[i]!, tr(state.lang, _keys[i]!))],
+            ),
           ),
         );
       },

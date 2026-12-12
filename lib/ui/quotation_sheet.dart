@@ -6,6 +6,7 @@ import '../core/emp_data.dart';
 import '../core/quotation.dart';
 import '../core/store.dart';
 import '../export/quotation_share.dart';
+import 'quotation_preview.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -105,6 +106,12 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     return true;
   }
 
+  /// Shows the 6 pages as the PDF and the Word file will carry them. No quotation number is used up by a preview.
+  void _preview() {
+    _readFields();
+    showQuotationPreview(context, Quotation.build(q));
+  }
+
   Future<void> _go(bool word) async {
     if (!_check()) return;
     if (q.quoteNumber.isEmpty) {
@@ -198,13 +205,22 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             decoration: plainField().copyWith(hintText: autoPlantTitle(name.text, q.capacityKwp, q.moduleStandard, q.systemType)),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            key: const ValueKey('gst-switch'),
+            contentPadding: EdgeInsets.zero,
+            value: q.gstOn,
+            onChanged: busy ? null : (v) => setState(() => q.gstOn = v),
+            title: Text('GST ${trimNum(q.gstPercent)}%', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+            subtitle: Text(q.gstOn ? 'On: GST is added to the price and shown in the quotation.' : 'Off: the quotation is priced without GST.', style: TextStyle(color: C.mute, fontSize: 12)),
+          ),
+          const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
             child: Column(children: [
               _row('System size', '${quote.capacityKwp.toStringAsFixed(2)} kWp (${q.panelCount} x ${q.panelWp} Wp)'),
-              _row('Gross cost (incl. GST)', inr(quote.grossCost)),
+              _row(q.gstOn ? 'Gross cost (incl. GST)' : 'Total cost (without GST)', inr(quote.grossCost)),
               _row('PM Surya Ghar subsidy', quote.subsidy > 0 ? '- ${inr(quote.subsidy)}' : 'Not applicable', color: quote.subsidy > 0 ? C.green : null),
               _row('Net payable', inr(quote.netPayable), bold: true, color: C.orange),
               _row('Generation per year', '${groupIndian(quote.annualGen)} kWh'),
@@ -223,6 +239,19 @@ class _QuotationSheetState extends State<_QuotationSheet> {
               child: Text(msg, style: TextStyle(color: msgErr ? C.red : C.green, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           const SizedBox(height: 14),
+          OutlinedButton.icon(
+            key: const ValueKey('quote-preview'),
+            onPressed: busy ? null : _preview,
+            icon: const Icon(Icons.visibility_outlined, size: 20),
+            label: const Text('Preview PDF and Word', style: TextStyle(fontWeight: FontWeight.w800)),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              foregroundColor: C.text,
+              side: BorderSide(color: C.line),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(children: [
             Expanded(
               child: FilledButton.icon(

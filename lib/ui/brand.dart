@@ -8,6 +8,12 @@ const kBrandGreen = Color(0xFF1FA35B);
 const kBrandOrange = Color(0xFFF2711C);
 const kBrandOrangeDark = Color(0xFFFF8A3D);
 
+/// The Gensolar logo colours, sampled from the letterhead: the deep green of the lettering and the
+/// yellow of the sun in the O. The welcome card uses these.
+const kLogoGreen = Color(0xFF00725C);
+const kLogoGreenDeep = Color(0xFF004B3C);
+const kLogoSun = Color(0xFFF7DA01);
+
 /// Dark green-black that reads on the yellow (and on the lighter greens).
 const kBrandInk = Color(0xFF14301F);
 
