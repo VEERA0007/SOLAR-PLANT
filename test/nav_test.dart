@@ -157,10 +157,10 @@ void main() {
       expect(xs[i], greaterThan(xs[i - 1]), reason: 'tab $i sits right of tab ${i - 1}');
     }
     expect(s.visibleTabs, [0, 3, 1, 2, 4]);
-    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, with no text label
+    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, named under the button
     final mid = find.byTooltip('Estimator');
     expect(mid, findsOneWidget);
-    expect(_barText('Estimator'), findsNothing);
+    expect(_barText('Estimator'), findsOneWidget);
     expect(t.getCenter(mid).dx, closeTo(206, 1));
     expect(t.getCenter(mid).dx, allOf(greaterThan(xs[1]), lessThan(xs[2])));
     final disc = t.widget<AnimatedContainer>(find.descendant(of: mid, matching: find.byType(AnimatedContainer)));
@@ -168,6 +168,48 @@ void main() {
     expect(dec.shape, BoxShape.circle);
     expect((dec.gradient! as LinearGradient).colors, contains(kBrandYellow));
     await _shot(t, 'nav-employee-home');
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('every tab is on the same two lines: icons and the round button on one, labels on the next', (t) async {
+    final s = await _signedIn(t, UserRole.employee);
+    final disc = t.getCenter(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer))).dy;
+    for (final icon in [TablerIcons.home, TablerIcons.bolt, TablerIcons.fridge, TablerIcons.tool]) {
+      expect(t.getCenter(_barIcon(icon)).dy, closeTo(disc, 0.6), reason: 'the icon is level with the middle of the round button');
+    }
+    final tops = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service', 'Estimator']) t.getTopLeft(_barText(l)).dy];
+    for (final y in tops) {
+      expect(y, closeTo(tops.first, 0.6), reason: 'one row or two, every label starts on the same line');
+    }
+    expect(tops.first, greaterThan(disc), reason: 'labels are below the icon line');
+    await _shot(t, 'nav-aligned');
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets('the bar steps aside when the keyboard opens and when a page is scrolled down, and comes back', (t) async {
+    final s = await _signedIn(t, UserRole.employee);
+    t.view.physicalSize = const Size(412, 560); // short enough that the home page has to scroll
+    await t.pump();
+    final bar = find.byType(AppNavBar);
+    expect(t.getSize(bar).height, greaterThan(AppNavBar.height));
+    // scroll the home page down: the bar goes
+    await t.drag(find.byType(ListView).first, const Offset(0, -300));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.getSize(find.byType(AutoHideBar)).height, 0);
+    // scroll back up: it returns
+    await t.drag(find.byType(ListView).first, const Offset(0, 300));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.getSize(find.byType(AutoHideBar)).height, greaterThan(AppNavBar.height));
+    // the keyboard hides it too
+    t.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(t.view.resetViewInsets);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.getSize(find.byType(AutoHideBar)).height, 0);
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });

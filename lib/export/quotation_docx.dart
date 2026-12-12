@@ -7,8 +7,9 @@ import '../core/quotation.dart';
 import 'quotation_content.dart';
 
 const _navy = '0F2942';
-const _green = '047857';
-const _blue = '0369A1';
+// One green for every banner, heading, table head and highlight (the cover's green).
+const _green = '0E745C';
+const _mint = 'E6F2EE';
 const _gold = 'FBBF24';
 const _slate = '334155';
 const _muted = '64748B';
@@ -16,12 +17,6 @@ const _border = 'CBD5E1';
 const _light = 'F1F5F9';
 
 const int _textWidth = 10178; // A4 width 11906 minus two 864 margins (twips)
-
-String _toneColour(QTone t) => switch (t) {
-      QTone.navy => _navy,
-      QTone.green => _green,
-      QTone.blue => _blue,
-    };
 
 String _esc(String s) => s
     .replaceAll(RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F]'), '')
@@ -58,8 +53,8 @@ String _para(
       '${indent > 0 ? '<w:ind w:left="$indent"/>' : ''}<w:jc w:val="$align"/></w:pPr>$runs</w:p>';
 }
 
-String _heading(String text, QTone tone) =>
-    _para(' $text', bold: true, size: 19, color: 'FFFFFF', fill: _toneColour(tone), before: 40, after: 70, keepNext: true);
+String _heading(String text) =>
+    _para(' $text', bold: true, size: 19, color: 'FFFFFF', fill: _green, before: 40, after: 70, keepNext: true);
 
 String _bullet(String text) =>
     '<w:p><w:pPr><w:spacing w:before="0" w:after="70"/><w:ind w:left="300" w:hanging="220"/></w:pPr>'
@@ -88,7 +83,7 @@ String _table(QTable t) {
   final b = StringBuffer(_tblStart(w));
   b.write('<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>');
   for (var i = 0; i < t.headers.length; i++) {
-    b.write(_tc(_para(t.headers[i], bold: true, size: size, color: 'FFFFFF', after: 0, align: t.rightCols.contains(i) ? 'right' : 'left'), w[i], fill: _toneColour(t.tone), middle: true));
+    b.write(_tc(_para(t.headers[i], bold: true, size: size, color: 'FFFFFF', after: 0, align: t.rightCols.contains(i) ? 'right' : 'left'), w[i], fill: _green, middle: true));
   }
   b.write('</w:tr>');
   for (var r = 0; r < t.rows.length; r++) {
@@ -164,12 +159,37 @@ String _barTable(QBars c, {int rowTwips = 190, int cells = 16, int fontSize = 14
   return out.toString();
 }
 
+/// The "5 Steps to Go Solar" strip: five shaded columns, each with a green STEP n head, a title and a one-line detail.
+String _steps(QSteps s) {
+  final n = s.steps.length;
+  final w = List<int>.filled(n, _textWidth ~/ n);
+  final b = StringBuffer(_tblStart(w));
+  const noB = '<w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="$_green"/><w:left w:val="single" w:sz="4" w:space="0" w:color="FFFFFF"/>'
+      '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="$_green"/><w:right w:val="single" w:sz="4" w:space="0" w:color="FFFFFF"/></w:tcBorders>';
+  b.write('<w:tr><w:trPr><w:cantSplit/></w:trPr>');
+  for (var i = 0; i < n; i++) {
+    b.write(_tc(_para('STEP ${i + 1}', bold: true, size: 15, color: 'FFFFFF', align: 'center', after: 0), w[i], fill: _green, borders: noB, middle: true));
+  }
+  b.write('</w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr>');
+  for (var i = 0; i < n; i++) {
+    b.write(_tc(_para(s.steps[i].$1, bold: true, size: 16, color: _green, align: 'center', after: 0), w[i], fill: _mint, borders: noB, middle: true));
+  }
+  b.write('</w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr>');
+  for (var i = 0; i < n; i++) {
+    b.write(_tc(_para(s.steps[i].$2, size: 14, color: _muted, align: 'center', after: 0), w[i], fill: _mint, borders: noB, middle: true));
+  }
+  b.write('</w:tr></w:tbl>');
+  b.write(_spacer());
+  return b.toString();
+}
+
 String _block(QBlock b) {
   if (b is QBanner) {
-    return _para(' ${b.tagline}', bold: true, size: 15, color: _gold, fill: _navy, before: 0, after: 0) +
-        _para(' ${b.title}', bold: true, size: 34, color: 'FFFFFF', fill: _navy, before: 0, after: 90);
+    return _para(' ${b.tagline}', bold: true, size: 15, color: _gold, fill: _green, before: 0, after: 0) +
+        _para(' ${b.title}', bold: true, size: 34, color: 'FFFFFF', fill: _green, before: 0, after: 90);
   }
-  if (b is QHeading) return _heading(b.text, b.tone);
+  if (b is QHeading) return _heading(b.text);
+  if (b is QSteps) return _steps(b);
   if (b is QSub) return _para(b.text, bold: true, size: 18, color: _green, before: 80, after: 40, keepNext: true);
   if (b is QPara) return _para(b.text, bold: b.bold, size: 17, after: 70);
   if (b is QBullets) return b.items.map(_bullet).join();

@@ -340,14 +340,29 @@ class InverterSnapshot {
       );
 }
 
-/// A plant/station id and name found on a portal account.
+/// A plant/station id and name found on a portal account. Capacity, live power and today's energy
+/// are filled in only when the portal's plant list carries them.
 class StationRef {
   final String id;
   final String name;
-  const StationRef(this.id, this.name);
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
-  factory StationRef.fromJson(Map<String, dynamic> j) =>
-      StationRef((j['id'] ?? '').toString(), (j['name'] ?? '').toString());
+  final double? kwp;
+  final double? liveKw;
+  final double? todayKwh;
+  const StationRef(this.id, this.name, {this.kwp, this.liveKw, this.todayKwh});
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (kwp != null) 'kwp': kwp,
+        if (liveKw != null) 'liveKw': liveKw,
+        if (todayKwh != null) 'todayKwh': todayKwh,
+      };
+  factory StationRef.fromJson(Map<String, dynamic> j) => StationRef(
+        (j['id'] ?? '').toString(),
+        (j['name'] ?? '').toString(),
+        kwp: (j['kwp'] as num?)?.toDouble(),
+        liveKw: (j['liveKw'] as num?)?.toDouble(),
+        todayKwh: (j['todayKwh'] as num?)?.toDouble(),
+      );
 }
 
 /// Pure Dart HTTP client supporting BOTH direct native DISCOM government portal

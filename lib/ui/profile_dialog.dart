@@ -8,6 +8,7 @@ import '../core/calc.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
 import 'photo.dart';
+import 'photo_crop.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -222,17 +223,22 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
       msg = '';
     });
     try {
-      final x = await ImagePicker().pickImage(source: src, maxWidth: 800, imageQuality: 80, preferredCameraDevice: CameraDevice.front);
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 1600, imageQuality: 90, preferredCameraDevice: CameraDevice.front);
       if (x == null) return;
+      final raw = await x.readAsBytes();
+      if (!mounted) return;
+      // the person chooses the part of the picture to keep
+      final cropped = await showPhotoCrop(context, raw);
+      if (cropped == null) return;
       String saved;
       if (kIsWeb) {
-        saved = 'data:image/jpeg;base64,${base64Encode(await x.readAsBytes())}';
+        saved = 'data:image/png;base64,${base64Encode(cropped)}';
       } else {
         final base = await getApplicationDocumentsDirectory();
         final dir = Directory('${base.path}/profile');
         if (!dir.existsSync()) dir.createSync(recursive: true);
-        final path = '${dir.path}/photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        await File(x.path).copy(path);
+        final path = '${dir.path}/photo_${DateTime.now().millisecondsSinceEpoch}.png';
+        await File(path).writeAsBytes(cropped);
         final old = s.emp.photo;
         saved = path;
         if (old.isNotEmpty && !old.startsWith('data:')) {
@@ -260,6 +266,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
             title: const Text('Take a photo'),
+            subtitle: const Text('Then crop it'),
             onTap: () {
               Navigator.pop(ctx);
               _upload(ImageSource.camera);
@@ -268,6 +275,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
             title: const Text('Choose from gallery'),
+            subtitle: const Text('Then crop it'),
             onTap: () {
               Navigator.pop(ctx);
               _upload(ImageSource.gallery);

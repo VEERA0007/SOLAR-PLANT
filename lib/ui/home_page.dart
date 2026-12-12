@@ -338,7 +338,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 Text(
                   snap == null
-                      ? 'Manufacturer Website Login · API Integration'
+                      ? 'Log in with the manufacturer website account'
                       : '${snap.currentKw.toStringAsFixed(2)} kW live · ${fmt1(snap.todayKwh)} kWh today · Logger ${snap.loggerStatus}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

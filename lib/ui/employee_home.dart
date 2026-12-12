@@ -99,8 +99,8 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       return d.year == _now.year && d.month == _now.month;
     }).length;
     final dark = C.dark;
-    // dark ink on the light yellow-green card, white on the deeper dark-mode one
-    final ink = dark ? Colors.white : kBrandInk;
+    // white on the deep logo-green card (the sun glow in the corner is the logo's yellow)
+    const ink = Colors.white;
 
     // fleet snapshot
     final plants = s.fleet;
@@ -120,16 +120,34 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       children: [
         // ---------- header ----------
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: dark ? const [Color(0xFF8A6508), Color(0xFF14532D)] : const [kBrandYellow, kBrandGreen],
+              colors: dark ? const [Color(0xFF004B3C), Color(0xFF002B22)] : const [kLogoGreen, kLogoGreenDeep],
             ),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          clipBehavior: Clip.antiAlias,
+          child: Stack(children: [
+            // the logo's sun, a soft glow behind the top-right corner
+            Positioned(
+              right: -46,
+              top: -58,
+              child: IgnorePointer(
+                child: Container(
+                  width: 190,
+                  height: 190,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [kLogoSun.withValues(alpha: dark ? .38 : .55), kLogoSun.withValues(alpha: 0)]),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               GestureDetector(
                 onTap: () => showProfileDialog(context, s),
@@ -160,6 +178,8 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
             ]),
             const SizedBox(height: 8),
             _LocationRow(loc: _loc, fallbackCity: s.site.city, ink: ink, onTap: _openMap),
+          ]),
+            ),
           ]),
         ),
         const SizedBox(height: 12),

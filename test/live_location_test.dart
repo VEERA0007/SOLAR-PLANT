@@ -409,17 +409,17 @@ void main() {
       return (s, src, loc);
     }
 
-    bool isYellowGreen(Widget w) {
+    bool isLogoGreen(Widget w) {
       if (w is! Container) return false;
       final d = w.decoration;
       if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
       final c = (d.gradient! as LinearGradient).colors;
-      return c.first == kBrandYellow && c.last == kBrandGreen;
+      return c.first == kLogoGreen && c.last == kLogoGreenDeep;
     }
 
-    testWidgets('yellow to green card, the exact address with its accuracy, and a clock that shows seconds', (t) async {
+    testWidgets('Gensolar logo-green card, the exact address with its accuracy, and a clock that shows seconds', (t) async {
       final (s, src, loc) = await home(t);
-      expect(find.byWidgetPredicate(isYellowGreen), findsOneWidget);
+      expect(find.byWidgetPredicate(isLogoGreen), findsOneWidget);
 
       // before the first reading the card says it is finding the place, not a stale city name
       expect(t.widget<Text>(find.byKey(const ValueKey('header-address'))).data, 'Finding your location…');
@@ -473,7 +473,7 @@ void main() {
       src.ctl.add(fx(17.4435, 78.3772, 12));
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
-      expect(find.byWidgetPredicate(isYellowGreen), findsNothing); // the deeper night version
+      expect(find.byWidgetPredicate(isLogoGreen), findsNothing); // the deeper night version
       await _shot(t, 'header-dark');
       await t.pumpWidget(const SizedBox());
       loc.dispose();

@@ -40,6 +40,7 @@ class QuotationInput {
   int panelCount;
   double ratePerKw; // rupees per kW, before GST
   double gstPercent;
+  bool gstOn; // the GST switch: off prices the system without GST
   bool subsidy;
   double monthlyUnits; // average monthly use of the customer
   double tariff; // rupees per unit
@@ -65,6 +66,7 @@ class QuotationInput {
     this.panelCount = 6,
     this.ratePerKw = 55000,
     this.gstPercent = 8.9,
+    this.gstOn = true,
     this.subsidy = true,
     this.monthlyUnits = 400,
     this.tariff = 7.5,
@@ -85,7 +87,7 @@ class QuotationInput {
         'quoteNumber': quoteNumber, 'dateLabel': dateLabel, 'plantTitle': plantTitle, 'customerName': customerName,
         'customerMobile': customerMobile, 'sitePlace': sitePlace, 'usc': usc, 'consumerCategory': consumerCategory,
         'moduleStandard': moduleStandard, 'systemType': systemType, 'phaseType': phaseType, 'panelWp': panelWp,
-        'panelCount': panelCount, 'ratePerKw': ratePerKw, 'gstPercent': gstPercent, 'subsidy': subsidy,
+        'panelCount': panelCount, 'ratePerKw': ratePerKw, 'gstPercent': gstPercent, 'gstOn': gstOn, 'subsidy': subsidy,
         'monthlyUnits': monthlyUnits, 'tariff': tariff, 'yieldPerKwDay': yieldPerKwDay, 'degradationPct': degradationPct,
         'escalationPct': escalationPct, 'omPct': omPct, 'monthlyYield': monthlyYield, 'monthlyUsage': monthlyUsage,
         'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile,
@@ -117,6 +119,7 @@ class QuotationInput {
       panelCount: (j['panelCount'] is num) ? (j['panelCount'] as num).toInt() : d.panelCount,
       ratePerKw: n('ratePerKw', d.ratePerKw),
       gstPercent: n('gstPercent', d.gstPercent),
+      gstOn: (j['gstOn'] as bool?) ?? true,
       subsidy: (j['subsidy'] as bool?) ?? true,
       monthlyUnits: n('monthlyUnits', d.monthlyUnits),
       tariff: n('tariff', d.tariff),
@@ -226,7 +229,7 @@ class Quotation {
   });
 
   factory Quotation.build(QuotationInput i) {
-    final gst = i.gstPercent / 100;
+    final gst = i.gstOn ? i.gstPercent / 100 : 0.0; // GST switched off: the price has no GST in it
     final e = EstimateInput(
       mode: 'units',
       monthlyUnits: i.monthlyUnits,
@@ -353,6 +356,7 @@ QuotationInput quotationFromEstimate({
   String plantTitle = '',
   String? consumerCategory, // Residential | Commercial | Industrial; from the estimate when not given
   double gstPercent = 8.9,
+  bool gstOn = true,
   List<double>? monthlyYield,
   String preparedBy = '',
   String preparedByRole = '',
@@ -379,6 +383,7 @@ QuotationInput quotationFromEstimate({
     panelCount: r.panels,
     ratePerKw: e.costPerKw / (1 + gstPercent / 100),
     gstPercent: gstPercent,
+    gstOn: gstOn,
     subsidy: e.subsidy,
     monthlyUnits: r.monthlyUnits,
     tariff: e.tariff,
