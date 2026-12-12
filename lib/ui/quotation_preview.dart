@@ -227,7 +227,7 @@ Widget _block(QBlock b, bool word) {
       child: Container(
         key: const ValueKey('preview-heading'),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        color: _green,
+        decoration: const BoxDecoration(color: _green),
         child: _t(b.text, size: 9.4, weight: FontWeight.bold, color: Colors.white, height: 1.15),
       ),
     );

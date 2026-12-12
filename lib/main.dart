@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:tabler_icons_plus/tabler_icons_plus.dart';
 import 'core/firebase_phone_auth.dart';
 import 'core/i18n.dart';
@@ -207,12 +206,16 @@ class _ShellState extends State<Shell> {
               child: ConstrainedBox(
                 // Phones and tablets keep a readable column; desktop windows use the full width.
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? double.infinity : 760),
-                child: NotificationListener<UserScrollNotification>(
+                child: NotificationListener<ScrollNotification>(
                   onNotification: (n) {
-                    if (n.metrics.axis != Axis.vertical) return false;
-                    // scrolling down hides the bar, scrolling up (or being back at the top) shows it
-                    final show = n.direction == ScrollDirection.forward || n.metrics.pixels <= 24;
-                    if (n.direction != ScrollDirection.idle && show != _barShown) setState(() => _barShown = show);
+                    // scrolling a page down hides the bar, scrolling up (or being back at the top) shows it
+                    if (n is! ScrollUpdateNotification || n.metrics.axis != Axis.vertical) return false;
+                    final d = n.scrollDelta ?? 0;
+                    final top = n.metrics.pixels <= 24;
+                    final show = top || d < -1;
+                    // a page that scrolls only a little keeps its bar: hiding it would leave nothing to scroll back with
+                    final hide = !top && d > 1 && n.metrics.maxScrollExtent > 160;
+                    if ((show && !_barShown) || (hide && _barShown)) setState(() => _barShown = show);
                     return false;
                   },
                   child: TabStack(index: idx, children: [for (final i in vis) _page(i)]),
