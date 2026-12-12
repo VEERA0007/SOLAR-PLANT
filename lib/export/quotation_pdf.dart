@@ -245,7 +245,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         padding: const pw.EdgeInsets.fromLTRB(_sideGap, 4, _sideGap, 6),
         child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
           pw.Text(
-            cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page ${ctx.pageNumber + 1} of $lastPage'),
+            cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page ${ctx.pageNumber} of $lastPage'),
             style: const pw.TextStyle(fontSize: 7.6, color: _muted),
           ),
         ]),

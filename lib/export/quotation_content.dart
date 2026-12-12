@@ -267,7 +267,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
     const QHeading('ESTIMATED ENERGY GENERATION AND CHARTS', QTone.blue),
     QKv([
       ('Benchmark generation', '~${trimNum(yieldDay)} units / kW / day (~${trimNum(yieldDay * 30)} units / kW / month)'),
-      ('Site-specific daily / monthly yield', '${trimNum(double.parse(q.dailyGen.toStringAsFixed(1)))} kWh / day  |  ${_perKwh(q.monthlyGen)} kWh / month'),
+      ('Site yield (daily / monthly)', '${trimNum(double.parse(q.dailyGen.toStringAsFixed(1)))} kWh / day  |  ${_perKwh(q.monthlyGen)} kWh / month'),
       ('Estimated annual output', '${_perKwh(q.annualGen)} kWh / year'),
     ]),
     const QGap(8),

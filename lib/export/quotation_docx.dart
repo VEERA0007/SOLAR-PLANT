@@ -175,7 +175,7 @@ String _block(QBlock b) {
   if (b is QBullets) return b.items.map(_bullet).join();
   if (b is QKv) return _kv(b);
   if (b is QTable) return _table(b);
-  if (b is QBars) return _barTable(b, rowTwips: b.labels.length > 14 ? 160 : 190);
+  if (b is QBars) return _barTable(b, rowTwips: b.labels.length > 14 ? 140 : 170, fontSize: b.labels.length > 14 ? 13 : 14);
   if (b is QGap) return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${(b.pt * 20).round()}" w:lineRule="exact"/></w:pPr></w:p>';
   return '';
 }
