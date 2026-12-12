@@ -151,6 +151,33 @@ String trimNum(double v) {
 String defaultPlantTitle(double kwp, String standard, String systemType) =>
     '${kwText(kwp)} kW $standard $systemType Rooftop Solar Plant';
 
+/// The plant title when nobody typed one: "<customer> Solar Power Plant". A long name is shortened to its last
+/// word (the family name), the size is already printed on the cover as the project size.
+String autoPlantTitle(String customerName, double kwp, String standard, String systemType) {
+  final words = customerName.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return defaultPlantTitle(kwp, standard, systemType);
+  final who = words.length >= 3 ? words.last : words.join(' ');
+  return '$who Solar Power Plant';
+}
+
+/// Days a quotation stays valid.
+const int kQuoteValidityDays = 21;
+
+/// Roof area one kWp of modules covers on a flat roof with the usual 6x8 south-north elevated layout (sq.ft).
+const double kRoofSqFtPerKwp = 46.9;
+
+/// "07 Dec 2026" back into a date; null when it is not in that form.
+DateTime? parseDateLabel(String s) {
+  final m = RegExp(r'^(\d{1,2})[ \-/]([A-Za-z]{3})[A-Za-z]*[ \-/](\d{4})$').firstMatch(s.trim());
+  if (m == null) return null;
+  final mi = kMonthShort.indexWhere((x) => x.toLowerCase() == m.group(2)!.toLowerCase());
+  if (mi < 0) return null;
+  return DateTime(int.parse(m.group(3)!), mi + 1, int.parse(m.group(1)!));
+}
+
+String dayMonthYear(DateTime d) => '${d.day.toString().padLeft(2, '0')} ${kMonthShort[d.month - 1]} ${d.year}';
+String dashDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+
 /// Typical rate per kW (before GST) used as the starting value in forms.
 double defaultRatePerKw(double kwp, String standard, String systemType) {
   var base = standard.toUpperCase() == 'DCR' ? 62000.0 : 51000.0;
@@ -248,10 +275,9 @@ class Quotation {
     ];
 
     final stages = <PayStage>[
-      PayStage('Stage 1', 'Booking advance along with purchase order and portal registration', 20, gross * .20),
-      PayStage('Stage 2', 'Before dispatch of solar modules, inverter and GI structure', 60, gross * .60),
-      PayStage('Stage 3', 'On mechanical and electrical installation completion at site', 15, gross * .15),
-      PayStage('Stage 4', 'After bi-directional net-meter synchronization and handover', 5, gross * .05),
+      PayStage('Milestone 1', 'Along with order confirmation', 10, gross * .10),
+      PayStage('Milestone 2', 'Prior to material dispatch to site', 85, gross * .85),
+      PayStage('Milestone 3', 'After installation and commissioning', 5, gross * .05),
     ];
 
     return Quotation._(
@@ -268,20 +294,26 @@ class Quotation {
       annualGen: annualGen,
       annualSavings: r.year1Saving,
       payback: r.paybackYears ?? (net > 0 && r.year1Saving > 0 ? net / r.year1Saving : null),
-      bom: buildQuoteBom(kw, i.panelCount, i.panelWp, i.moduleStandard, i.phaseType),
+      bom: buildQuoteBom(),
       monthly: monthly,
       yearly: yearly,
       stages: stages,
     );
   }
 
-  String get title => i.plantTitle.isEmpty ? defaultPlantTitle(capacityKwp, i.moduleStandard, i.systemType) : i.plantTitle;
+  String get title => i.plantTitle.isNotEmpty ? i.plantTitle : autoPlantTitle(i.customerName, capacityKwp, i.moduleStandard, i.systemType);
 
-  /// "Plant title | place | mobile": printed at the top of every page.
-  String get headline {
-    final parts = [title, if (i.sitePlace.isNotEmpty) i.sitePlace, if (i.customerMobile.isNotEmpty) i.customerMobile];
-    return parts.join('  |  ');
-  }
+  /// The date printed on the cover; today when the date text cannot be read.
+  DateTime get issueDate => parseDateLabel(i.dateLabel) ?? DateTime.now();
+  DateTime get validUntil => issueDate.add(const Duration(days: kQuoteValidityDays));
+
+  double get monthlySavings => annualSavings / 12;
+
+  /// Roof footprint, rounded to the nearest 5 sq.ft.
+  int get roofSqFt => ((capacityKwp * kRoofSqFtPerKwp) / 5).round() * 5;
+
+  /// Inverter AC rating: the plant size to the nearest whole kW (at least 1).
+  int get inverterKw => math.max(1, (capacityKwp + 0.3).floor());
 
   String get fileBase {
     final c = i.customerName.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
@@ -290,26 +322,24 @@ class Quotation {
   }
 }
 
-/// The 14-item standard bill of materials.
-List<QuoteBomItem> buildQuoteBom(double kw, int panels, int panelWp, String standard, String phase) {
-  final k = kwText(kw);
-  return [
-    QuoteBomItem(1, 'Solar PV Modules (${standard.toUpperCase()})', '${panelWp}Wp Mono PERC / N-Type TOPCon Bifacial Half-Cut, ALMM listed', 'Premier / Waaree', '$panels Nos'),
-    QuoteBomItem(2, 'Grid-Tie Solar Inverter', '$k kW $phase, Dual MPPT, IP65, Wi-Fi remote monitoring', 'Polycab / Solis / Growatt', '1 No'),
-    const QuoteBomItem(3, 'Module Mounting Structure (MMS)', 'Hot-dip galvanized GI elevated structure, 6x8 south-facing, wind tested', 'Gen Solar / Apollo GI', '1 Set'),
-    const QuoteBomItem(4, 'AC Distribution Box (ACDB)', 'IP65 polycarbonate enclosure with MCB, Type-II SPD and isolator', 'L&T / Schneider / Havells', '1 No'),
-    const QuoteBomItem(5, 'DC Distribution Box (DCDB)', 'IP65 box with 1000V DC fuse, Type-II DC SPD and isolator', 'Phoenix / Elmex / Sibass', '1 No'),
-    const QuoteBomItem(6, 'DC Solar Cable (4 sq.mm)', 'TUV certified UV-resistant double insulated copper cable (red/black)', 'Polycab / Finolex', 'As required'),
-    const QuoteBomItem(7, 'AC Armoured / Flexible Cable', 'ISI marked FRLS copper / aluminium cable from inverter to ACDB / meter', 'Polycab / RR Kabel', 'As required'),
-    const QuoteBomItem(8, 'Earthing Kit (AC, DC and LA)', '3 Nos chemical copper-bonded earthing electrodes with backfill compound', 'True Power / Ashlok', '3 Sets'),
-    const QuoteBomItem(9, 'Lightning Arrestor (LA)', 'ESE / conventional copper spike lightning protection system', 'JMV / True Power', '1 Set'),
-    const QuoteBomItem(10, 'MC4 Connectors and Lugs', 'IP68 weatherproof solar DC connectors, cable ties and ferrule kit', 'Elmex / Multi-Contact', '1 Lot'),
-    const QuoteBomItem(11, 'Conduit Pipes and Cable Trays', 'UV-stabilized PVC conduits, saddles, flexible pipes and junction boxes', 'Sudhakar / Precision', '1 Lot'),
-    const QuoteBomItem(12, 'Fasteners and Anchoring Hardware', 'SS-304 stainless steel bolts, anchor fasteners and waterproofing sealant', 'Hilti / Fischer', '1 Lot'),
-    const QuoteBomItem(13, 'Bi-Directional Net Meter', 'DISCOM approved smart net meter with calibration and test certificate', 'L&T / Genus / Secure', '1 No'),
-    const QuoteBomItem(14, 'Installation, Liaison and Commissioning', 'Complete EPC execution, DISCOM net-metering, CEIG and PM Surya Ghar portal', 'Gen Solar EPC Team', '1 Job'),
-  ];
-}
+/// The 14-item balance-of-system list. The modules, the inverter and the structure have their own annexures,
+/// so they are not repeated here.
+List<QuoteBomItem> buildQuoteBom() => const [
+      QuoteBomItem(1, 'ACDB', 'AC Distribution Box with SPD and MCB', 'Reputed', '1 No'),
+      QuoteBomItem(2, 'DCDB', 'DC Distribution Box with fuse and SPD', 'Reputed', '1 No'),
+      QuoteBomItem(3, 'AC Cable', 'Armoured / flexible copper cable', 'Polycab', 'As required (m)'),
+      QuoteBomItem(4, 'DC Cable', '4 sq.mm UV-resistant solar cable', 'Polycab', 'As required (m)'),
+      QuoteBomItem(5, 'Lightning Cable', 'Copper / GI down conductor', 'Polycab', 'As required (m)'),
+      QuoteBomItem(6, 'MC4 Connectors', '4 sq.mm IP67 waterproof pairs', 'Multiple', 'As required (nos)'),
+      QuoteBomItem(7, 'Insulation Tape', 'Electrical insulation tape, FR grade', 'Multiple', 'As required (sets)'),
+      QuoteBomItem(8, 'Cable Ties', '300 mm UV-resistant cable ties', 'Multiple', 'As required (pkt)'),
+      QuoteBomItem(9, 'PVC Pipes', '25 mm heavy gauge conduit pipe', 'Multiple', 'As required (m)'),
+      QuoteBomItem(10, 'PVC Bends & T Bends', '25 mm bends and T-joints', 'Reputed', 'As required (nos)'),
+      QuoteBomItem(11, 'Earthing System', 'Copper-bonded earthing with pit cover (AC, DC, LA)', 'Reputed', '3 pits'),
+      QuoteBomItem(12, 'Lightning Arrestor', 'ESE / conventional multi-spike lightning arrestor', 'Multiple', '1 No'),
+      QuoteBomItem(13, 'Lugs (AC / DC)', 'Aluminium / copper ring-type lugs', 'Multiple', 'As required (nos)'),
+      QuoteBomItem(14, 'Hardware', 'SS 304 nuts and bolts with washers', 'Multiple', 'As required (nos)'),
+    ];
 
 /// Quotation inputs from an Estimator result (the numbers stay identical to what is on screen).
 QuotationInput quotationFromEstimate({
@@ -321,6 +351,7 @@ QuotationInput quotationFromEstimate({
   String sitePlace = '',
   String usc = '',
   String plantTitle = '',
+  String? consumerCategory, // Residential | Commercial | Industrial; from the estimate when not given
   double gstPercent = 8.9,
   List<double>? monthlyYield,
   String preparedBy = '',
@@ -330,12 +361,12 @@ QuotationInput quotationFromEstimate({
   final now = DateTime.now();
   final std = e.dcr ? 'DCR' : 'Non-DCR';
   final sys = const ['On-Grid', 'Hybrid', 'Off-Grid'][e.sys.clamp(0, 2)];
-  final cat = e.category == 'residential' ? 'Residential' : 'Commercial';
+  final cat = consumerCategory ?? (e.category == 'residential' ? 'Residential' : 'Commercial');
   final phase = r.kw > 5 ? '3-Phase' : '1-Phase';
   return QuotationInput(
     quoteNumber: quoteNumber,
-    dateLabel: '${now.day.toString().padLeft(2, '0')} ${kMonthShort[now.month - 1]} ${now.year}',
-    plantTitle: plantTitle.isNotEmpty ? plantTitle : defaultPlantTitle(r.kw, std, sys),
+    dateLabel: dayMonthYear(now),
+    plantTitle: plantTitle,
     customerName: customerName,
     customerMobile: customerMobile,
     sitePlace: sitePlace,

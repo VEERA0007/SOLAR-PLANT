@@ -484,6 +484,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
       sitePlace: c.address.isNotEmpty ? c.address : s.site.city,
       usc: c.usc,
       plantTitle: plantTitleCtrl.text.trim(),
+      consumerCategory: s.input.category == 'residential' ? 'Residential' : (s.prefs.category == 'industrial' ? 'Industrial' : 'Commercial'),
       monthlyYield: yieldM,
     );
     await showQuotationSheet(context, s, q);
@@ -2011,7 +2012,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             const SizedBox(height: 10),
             TextField(controller: address, decoration: const InputDecoration(labelText: 'Site place (shown on the quotation)', isDense: true)),
             const SizedBox(height: 10),
-            TextField(controller: plantTitleCtrl, decoration: const InputDecoration(labelText: 'Plant title (optional, e.g. 5 kWp Rooftop Solar Plant)', isDense: true)),
+            TextField(controller: plantTitleCtrl, decoration: const InputDecoration(labelText: 'Project name (optional, e.g. Ravi Solar Power Plant)', isDense: true)),
           ],
         ]),
       ),

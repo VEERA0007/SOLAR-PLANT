@@ -126,6 +126,7 @@ void main() {
     // tap the 1st: punch in and punch out, with the address
     await t.tap(dayText('1'));
     await t.pump();
+    await t.pump(); // the address lookup answers after the first frame
     expect(find.text('Tuesday, 01 Dec 2026'), findsOneWidget);
     expect(find.textContaining('Punch in'), findsOneWidget);
     expect(find.textContaining('Punch out'), findsOneWidget);

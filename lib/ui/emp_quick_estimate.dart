@@ -65,6 +65,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
       customerName: name.text.trim(),
       customerMobile: mobile.text.trim(),
       sitePlace: place.text.trim().isNotEmpty ? place.text.trim() : '',
+      consumerCategory: category,
       monthlyYield: monthlyYieldFor(s),
     );
   }

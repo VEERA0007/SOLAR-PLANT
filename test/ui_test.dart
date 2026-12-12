@@ -219,7 +219,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(Harness(s));
       await t.pump(const Duration(seconds: 1));
-      await t.tap(find.text('Appliance Analysis').last);
+      await t.tap(find.text('Appliance\nAnalysis').last);
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
       final n = dark ? 'night' : 'day';
