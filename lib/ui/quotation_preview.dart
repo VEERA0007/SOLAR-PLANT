@@ -193,10 +193,17 @@ class _LetterheadPage extends StatelessWidget {
       ),
       Expanded(
         child: ClipRect(
-          child: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: _sideGap),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in blocks) _block(b, word)]),
+          // a page whose words run a little longer on this screen is shrunk to fit, never cut off
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: _pageW,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _sideGap),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in blocks) _block(b, word)]),
+              ),
+            ),
           ),
         ),
       ),
