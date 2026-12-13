@@ -1972,7 +1972,34 @@ class BackendService {
     return const [];
   }
 
+  /// Every plant (station) of a SolisCloud account, with its size, live power and today's energy when the list carries them.
+  static List<StationRef> _solisStations(List<Map<String, dynamic>> records) {
+    final out = <StationRef>[];
+    final seen = <String>{};
+    for (final st in records) {
+      final id = _pickStr(st, ['id', 'stationId']);
+      if (id.isEmpty || !seen.add(id)) continue;
+      final name = _pickStr(st, ['stationName', 'name', 'sno']);
+      final capRaw = _pickNum(st, ['capacity']);
+      final capUnit = _pickStr(st, ['capacityStr']);
+      final kwp = capRaw == null ? null : _toKwSmart(capRaw, capUnit.isNotEmpty ? capUnit : (capRaw > 500 ? 'w' : 'kw'));
+      final pacRaw = _pickNum(st, ['power', 'pac', 'currentPower']);
+      final pacUnit = _pickStr(st, ['powerStr', 'pacStr']);
+      final liveKw = pacRaw == null ? null : _toKwSmart(pacRaw, pacUnit.isEmpty ? 'kw' : pacUnit);
+      final today = _pickNum(st, ['dayEnergy', 'dayEnergy1', 'eToday']);
+      out.add(StationRef(
+        id,
+        name.isEmpty ? 'Plant $id' : name,
+        kwp: kwp == null || kwp <= 0 ? null : _round2(kwp),
+        liveKw: liveKw == null || liveKw < 0 ? null : _round2(liveKw),
+        todayKwh: today == null || today < 0 ? null : _round2(today),
+      ));
+    }
+    return out;
+  }
+
   static InverterSnapshot _buildSolisSnapshot({
+    List<StationRef> stations = const [],
     required Map<String, dynamic> data,
     required String authMode,
     required String matchedInvSn,
@@ -2043,6 +2070,7 @@ class BackendService {
       model: meta.model,
       serial: meta.serial.isNotEmpty ? meta.serial : matchedInvSn,
       specs: meta.specs,
+      stations: stations,
     );
   }
 
@@ -2230,11 +2258,12 @@ class BackendService {
     }
 
     Map<String, dynamic>? matchedStation;
+    final firstInvStation = invRecords.isNotEmpty ? _pickStr(invRecords.first, ['stationId']) : '';
     final targetStId = _pickStr(matchedInv, ['stationId']).isNotEmpty
         ? _pickStr(matchedInv, ['stationId'])
         : (_pickStr(matchedCol, ['stationId']).isNotEmpty
             ? _pickStr(matchedCol, ['stationId'])
-            : stIdParam);
+            : (stIdParam.isNotEmpty ? stIdParam : firstInvStation));
     if (targetStId.isNotEmpty) {
       for (final st in stationRecords) {
         if (_pickStr(st, ['id', 'stationId']) == targetStId) {
@@ -2384,6 +2413,7 @@ class BackendService {
         loggerOnline: loggerOnline,
         loggerSignalPct: loggerSignalPct,
         dailyLogs: dailyLogs,
+        stations: _solisStations(stationRecords),
       ),
       error: null,
     );
@@ -2545,6 +2575,20 @@ class BackendService {
       }
     }
 
+    var apiStations = const <StationRef>[];
+    try {
+      final stRes = await _solisApiPost(
+        apiPath: '/v1/api/userStationList',
+        bodyObj: {'pageNo': 1, 'pageSize': 50},
+        keyId: keyId,
+        keySecret: keySecret,
+        apiBase: apiBase,
+      );
+      apiStations = _solisStations(_extractSolisRecords(stRes.json?['data']));
+    } catch (_) {
+      // The plant list is optional: one plant still works without it.
+    }
+
     final dailyLogs = <InverterDailyLog>[];
     if (matchedInvSn.isNotEmpty) {
       try {
@@ -2579,6 +2623,7 @@ class BackendService {
         loggerOnline: loggerOnline,
         loggerSignalPct: loggerSignalPct,
         dailyLogs: dailyLogs,
+        stations: apiStations,
       ),
       error: null,
     );

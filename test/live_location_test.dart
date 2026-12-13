@@ -417,9 +417,19 @@ void main() {
       return c.first == kLogoGreen && c.last == kLogoGreenDeep;
     }
 
+    bool isSunBand(Widget w) {
+      if (w is! Container) return false;
+      final d = w.decoration;
+      if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
+      return (d.gradient! as LinearGradient).colors.first == kLogoSun;
+    }
+
     testWidgets('Gensolar logo-green card, the exact address with its accuracy, and a clock that shows seconds', (t) async {
       final (s, src, loc) = await home(t);
       expect(find.byWidgetPredicate(isLogoGreen), findsOneWidget);
+      // the logo's second colour: a yellow band, and the live location sits on it
+      expect(find.byWidgetPredicate(isSunBand), findsOneWidget);
+      expect(find.descendant(of: find.byWidgetPredicate(isSunBand), matching: find.byKey(const ValueKey('location-row'))), findsOneWidget);
 
       // before the first reading the card says it is finding the place, not a stale city name
       expect(t.widget<Text>(find.byKey(const ValueKey('header-address'))).data, 'Finding your location…');

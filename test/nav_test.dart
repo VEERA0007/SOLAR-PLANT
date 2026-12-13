@@ -157,10 +157,10 @@ void main() {
       expect(xs[i], greaterThan(xs[i - 1]), reason: 'tab $i sits right of tab ${i - 1}');
     }
     expect(s.visibleTabs, [0, 3, 1, 2, 4]);
-    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, named under the button
+    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, with no name under it
     final mid = find.byTooltip('Estimator');
     expect(mid, findsOneWidget);
-    expect(_barText('Estimator'), findsOneWidget);
+    expect(_barText('Estimator'), findsNothing, reason: 'the round button carries no name');
     expect(t.getCenter(mid).dx, closeTo(206, 1));
     expect(t.getCenter(mid).dx, allOf(greaterThan(xs[1]), lessThan(xs[2])));
     final disc = t.widget<AnimatedContainer>(find.descendant(of: mid, matching: find.byType(AnimatedContainer)));
@@ -178,7 +178,7 @@ void main() {
     for (final icon in [TablerIcons.home, TablerIcons.bolt, TablerIcons.fridge, TablerIcons.tool]) {
       expect(t.getCenter(_barIcon(icon)).dy, closeTo(disc, 0.6), reason: 'the icon is level with the middle of the round button');
     }
-    final tops = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service', 'Estimator']) t.getTopLeft(_barText(l)).dy];
+    final tops = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service']) t.getTopLeft(_barText(l)).dy];
     for (final y in tops) {
       expect(y, closeTo(tops.first, 0.6), reason: 'one row or two, every label starts on the same line');
     }
@@ -284,7 +284,7 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('the round middle button opens the Estimator, shows an orange ring and hides the highlight', (t) async {
+  testWidgets('the round middle button opens the Estimator, stays yellow (deeper yellow ring, never orange) and hides the highlight', (t) async {
     final s = await _signedIn(t, UserRole.employee);
     await t.tap(find.byTooltip('Estimator'));
     await t.pump();
@@ -292,7 +292,10 @@ void main() {
     await t.pump(const Duration(milliseconds: 500));
     expect(s.tab, 1);
     final disc = t.widget<AnimatedContainer>(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer)));
-    expect(((disc.decoration! as BoxDecoration).border! as Border).top.color, kBrandOrange);
+    final border = ((disc.decoration! as BoxDecoration).border! as Border).top.color;
+    expect(border, kCentreRing);
+    expect(border, isNot(kBrandOrange));
+    expect((((disc.decoration! as BoxDecoration).gradient!) as LinearGradient).colors, contains(kBrandYellow), reason: 'still the yellow disc when picked');
     final pill = t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity)));
     expect(pill.opacity, 0);
     await _shot(t, 'nav-estimator-selected');
