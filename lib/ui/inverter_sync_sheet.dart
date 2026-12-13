@@ -29,6 +29,7 @@ class _InverterSyncDialog extends StatefulWidget {
 class _InverterSyncDialogState extends State<_InverterSyncDialog> {
   late String authMode; // 'website' | 'api'
   late String brand;
+  late String _savedBrand; // the make this inverter was opened with
   late final TextEditingController label, username, password, apiKey, apiSecret, stationId, loggerSn, inverterSn, customUrl;
   bool obscure = true;
   bool busy = false;
@@ -50,6 +51,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
     final c = isEmp ? (widget.plant?.cfg ?? InverterConfig()) : s.inverterCfg;
     authMode = c.authMode == 'api' ? 'api' : 'website';
     brand = kInverterBrands.any((b) => b.$1 == c.brand) ? c.brand : kInverterBrands.first.$1;
+    _savedBrand = brand;
     label = TextEditingController(text: widget.plant?.label ?? '');
     username = TextEditingController(text: c.username);
     password = TextEditingController();
@@ -70,6 +72,11 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
     }
     super.dispose();
   }
+
+  /// Only Solis and Polycab are listed; a plant that was saved with another make keeps its own entry so
+  /// editing it does not switch its brand.
+  List<(String id, String label, String portalUrl)> get _offered =>
+      [for (final b in kInverterBrands) if (kOfferedInverterBrands.contains(b.$1) || b.$1 == _savedBrand) b];
 
   (String id, String label, String portalUrl) get _brandMeta =>
       kInverterBrands.firstWhere((b) => b.$1 == brand, orElse: () => kInverterBrands.first);
@@ -377,7 +384,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                       initialValue: brand,
                       isExpanded: true,
                       decoration: plainField(),
-                      items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
+                      items: [for (final b in _offered) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
                       onChanged: (v) => setState(() => brand = v ?? brand),
                     ),
                     const SizedBox(height: 8),

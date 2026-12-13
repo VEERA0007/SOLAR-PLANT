@@ -7,8 +7,6 @@ import 'theme.dart';
 const kTabAnim = Duration(milliseconds: 280);
 const kTabCurve = Curves.easeOutCubic;
 
-/// The ring around the round middle button when it is the tab you are on: a deeper yellow, never orange.
-const kCentreRing = Color(0xFFE5A800);
 
 /// A tab name written on two rows when it is two words ("Appliance Analysis" becomes "Appliance" over
 /// "Analysis"); a one-word name stays on one row.
@@ -95,12 +93,12 @@ class _TabStackState extends State<TabStack> with SingleTickerProviderStateMixin
 }
 
 /// Floating bottom bar, in the style of a payments app: a rounded capsule with a yellow-to-green
-/// edge that sits a fixed distance above the bottom of the screen. The middle tab is a round yellow
-/// button; the other tabs are line icons, and the tab you are on gets a soft grey highlight, an orange
-/// icon and an orange label. The highlight slides between tabs.
+/// edge that sits a fixed distance above the bottom of the screen. Every tab is a line icon of the same size;
+/// the tab you are on gets a soft grey highlight, an orange icon and an orange label, and the highlight slides
+/// between tabs. The middle tab has no name: when it is picked its icon turns yellow on an orange circle.
 ///
-/// Every tab, the round button included, is built on the same two lines: the icons (and the middle of the
-/// round button) sit on one line, and every label starts on the line below.
+/// Every tab, the middle one included, is built on the same two lines: the icons sit on one line, and every
+/// label starts on the line below.
 class AppNavBar extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTap;
@@ -210,9 +208,9 @@ class AppNavBar extends StatelessWidget {
   }
 }
 
-/// The round yellow button in the middle. It has no name under it and stays yellow: when it is the tab
-/// you are on it grows a little and glows in a deeper yellow (the other tabs turn orange). It sits on the
-/// same icon line as the other tabs.
+/// The middle tab. It is built exactly like the others (same icon, same size, same line, no name under it).
+/// Picking it puts the icon, in yellow, on an orange circle; the highlight that slides behind the other
+/// tabs stays out of its way.
 class _CentreItem extends StatelessWidget {
   final NavItem item;
   final bool selected;
@@ -221,6 +219,8 @@ class _CentreItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final idle = Theme.of(context).colorScheme.onSurface.withValues(alpha: .82);
     return Semantics(
       button: true,
       selected: selected,
@@ -236,22 +236,18 @@ class _CentreItem extends StatelessWidget {
             SizedBox(
               height: AppNavBar.iconRowH,
               child: Center(
-                child: AnimatedScale(
-                  scale: selected ? 1.07 : 1,
+                child: AnimatedContainer(
                   duration: kTabAnim,
                   curve: kTabCurve,
-                  child: AnimatedContainer(
+                  width: AppNavBar.centreSize,
+                  height: AppNavBar.centreSize,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: selected ? brandOrange(dark) : Colors.transparent),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: selected ? 1 : 0),
                     duration: kTabAnim,
                     curve: kTabCurve,
-                    width: AppNavBar.centreSize,
-                    height: AppNavBar.centreSize,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kBrandYellowSoft, kBrandYellow]),
-                      border: Border.all(color: selected ? kCentreRing : Colors.transparent, width: 2.5),
-                      boxShadow: [BoxShadow(color: kBrandYellow.withValues(alpha: selected ? .8 : .45), blurRadius: selected ? 12 : 8, offset: const Offset(0, 2))],
-                    ),
-                    child: Icon(item.icon, size: 21, color: kBrandInk),
+                    builder: (context, v, _) => Icon(item.icon, size: AppNavBar._icon, color: Color.lerp(idle, kBrandYellow, v)),
                   ),
                 ),
               ),

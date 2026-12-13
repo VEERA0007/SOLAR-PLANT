@@ -159,6 +159,33 @@ void main() {
       expect(find.byKey(const ValueKey('import-all')), findsNothing);
     });
 
+    testWidgets('the manufacturer list offers only SolisCloud and Polycab', (t) async {
+      final s = await _state(t, UserRole.employee);
+      await _openFrom(t, (c) => showInverterSyncDialog(c, s));
+      await t.tap(find.byType(DropdownButtonFormField<String>));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Polycab'), findsOneWidget);
+      expect(find.text('SolisCloud'), findsWidgets);
+      for (final hidden in ['Solarman', 'Growatt', 'Sungrow', 'GoodWe', 'PURE', 'Hitachi']) {
+        expect(find.textContaining(hidden), findsNothing, reason: '$hidden is hidden');
+      }
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a plant saved with another make keeps that make in its list when edited', (t) async {
+      final s = await _state(t, UserRole.employee);
+      final plant = FleetPlant(id: 'g1', cfg: InverterConfig(brand: 'growatt', username: 'a@b.c'), snap: InverterSnapshot(brand: 'growatt', authMode: 'website', plantName: 'Old plant', syncedAt: 1));
+      s.fleet.add(plant);
+      await _openFrom(t, (c) => showInverterSyncDialog(c, s, plant: plant));
+      await t.tap(find.byType(DropdownButtonFormField<String>));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Growatt ShineServer'), findsWidgets);
+      expect(find.text('Polycab'), findsOneWidget);
+      expect(find.textContaining('Solarman'), findsNothing);
+    });
+
     testWidgets('a new employee plant starts with only the login fields', (t) async {
       final s = await _state(t, UserRole.employee);
       await _openFrom(t, (c) => showInverterSyncDialog(c, s));
