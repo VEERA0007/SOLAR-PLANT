@@ -94,7 +94,6 @@ void main() {
       const stations = [StationRef('9', 'Polycab plant one', kwp: 5), StationRef('10', 'Polycab plant two', kwp: 10)];
       s.inverterCfg = InverterConfig(authMode: 'website', brand: 'polycab', username: 'info@genesis.in', stationId: '9');
       s.inverterSnap = _snap(stations: stations);
-      await CredStore.save('pw_customer', 'secret');
 
       final client = MockClient((req) async {
         final path = req.url.path;
@@ -112,7 +111,11 @@ void main() {
         return j({'status': 'ok', 'data': []});
       });
 
-      final ok = await t.runAsync(() => http.runWithClient(() => s.switchCustomerStation(stations[1]), () => client));
+      // the secure storage and the network need the real event loop, not the test clock
+      final ok = await t.runAsync(() async {
+        await CredStore.save('pw_customer', 'secret');
+        return http.runWithClient(() => s.switchCustomerStation(stations[1]), () => client);
+      });
       expect(ok, true, reason: s.customerSyncError);
       expect(s.inverterCfg.stationId, '10');
       expect(s.inverterSnap!.plantName, 'Polycab plant two');

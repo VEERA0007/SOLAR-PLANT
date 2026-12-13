@@ -8,13 +8,29 @@ import 'widgets.dart';
 
 String _fmtTrim(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 
-Widget _metricRow(String label, String value, {Color? valueColor, bool bold = false}) => Padding(
+Widget _metricRow(String label, String value, {Color? valueColor, bool bold = false}) {
+  final valueStyle = TextStyle(color: valueColor ?? C.text, fontWeight: bold ? FontWeight.w800 : FontWeight.w700, fontSize: 14);
+  final labelStyle = TextStyle(color: C.mute, fontWeight: FontWeight.w600, fontSize: 13.5);
+  // a long value (a utility name, a tariff line) goes under its label so nothing is squeezed or cut
+  if (value.length > 20) {
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Expanded(child: Text(label, style: TextStyle(color: C.mute, fontWeight: FontWeight.w600, fontSize: 13.5))),
-        Text(value, style: TextStyle(color: valueColor ?? C.text, fontWeight: bold ? FontWeight.w800 : FontWeight.w700, fontSize: 14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: labelStyle),
+        const SizedBox(height: 2),
+        Text(value, style: valueStyle),
       ]),
     );
+  }
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(children: [
+      Expanded(child: Text(label, style: labelStyle)),
+      const SizedBox(width: 10),
+      Text(value, style: valueStyle),
+    ]),
+  );
+}
 
 Scaffold _detailShell(BuildContext context, {required String title, required Color accent, required IconData icon, required String heroValue, required String heroSub, required List<Widget> children}) {
   return Scaffold(
