@@ -7,6 +7,9 @@ import 'theme.dart';
 const kTabAnim = Duration(milliseconds: 280);
 const kTabCurve = Curves.easeOutCubic;
 
+/// The ring around the round middle button when it is the tab you are on: a deeper yellow, never orange.
+const kCentreRing = Color(0xFFE5A800);
+
 /// A tab name written on two rows when it is two words ("Appliance Analysis" becomes "Appliance" over
 /// "Analysis"); a one-word name stays on one row.
 String navLabelRows(String label) {
@@ -193,7 +196,7 @@ class AppNavBar extends StatelessWidget {
                         bottom: 0,
                         width: i == centre ? centreSlotW : slot,
                         child: i == centre
-                            ? _CentreItem(item: items[i], selected: i == index, fontSize: fs, onTap: () => onTap(i))
+                            ? _CentreItem(item: items[i], selected: i == index, onTap: () => onTap(i))
                             : _Item(item: items[i], selected: i == index, fontSize: fs, dark: dark, onTap: () => onTap(i)),
                       ),
                   ]);
@@ -207,18 +210,17 @@ class AppNavBar extends StatelessWidget {
   }
 }
 
-/// The round yellow button in the middle. The tab you are on gets an orange ring and grows a little.
-/// It sits on the same icon line as the other tabs, with its label on the same label line.
+/// The round yellow button in the middle. It has no name under it and stays yellow: when it is the tab
+/// you are on it grows a little and glows in a deeper yellow (the other tabs turn orange). It sits on the
+/// same icon line as the other tabs.
 class _CentreItem extends StatelessWidget {
   final NavItem item;
   final bool selected;
-  final double fontSize;
   final VoidCallback onTap;
-  const _CentreItem({required this.item, required this.selected, required this.fontSize, required this.onTap});
+  const _CentreItem({required this.item, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       button: true,
       selected: selected,
@@ -246,16 +248,14 @@ class _CentreItem extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kBrandYellowSoft, kBrandYellow]),
-                      border: Border.all(color: selected ? brandOrange(dark) : Colors.transparent, width: 2.5),
-                      boxShadow: [BoxShadow(color: kBrandYellow.withValues(alpha: .45), blurRadius: 8, offset: const Offset(0, 2))],
+                      border: Border.all(color: selected ? kCentreRing : Colors.transparent, width: 2.5),
+                      boxShadow: [BoxShadow(color: kBrandYellow.withValues(alpha: selected ? .8 : .45), blurRadius: selected ? 12 : 8, offset: const Offset(0, 2))],
                     ),
                     child: Icon(item.icon, size: 21, color: kBrandInk),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: AppNavBar._labelGap),
-            _NavLabel(label: item.label, selected: selected, fontSize: fontSize, dark: dark),
           ]),
         ),
       ),

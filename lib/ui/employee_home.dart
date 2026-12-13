@@ -145,6 +145,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
                 ),
               ),
             ),
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -176,10 +177,20 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
               const SizedBox(width: 6),
               Expanded(child: LiveClock(style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13.5))),
             ]),
-            const SizedBox(height: 8),
-            _LocationRow(loc: _loc, fallbackCity: s.site.city, ink: ink, onTap: _openMap),
           ]),
             ),
+            // the logo's second colour: a yellow band with a slanted edge, like the cover, carries the live location
+            ClipPath(
+              clipper: const _SlantClipper(),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: dark ? const [Color(0xFFD9BE00), Color(0xFFC9A800)] : const [kLogoSun, Color(0xFFFFC21A)]),
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 22, 10, 12),
+                child: _LocationRow(loc: _loc, fallbackCity: s.site.city, ink: kLogoGreenDeep, fill: Colors.white.withValues(alpha: .6), onTap: _openMap),
+              ),
+            ),
+            ]),
           ]),
         ),
         const SizedBox(height: 12),
@@ -429,8 +440,9 @@ class _LocationRow extends StatelessWidget {
   final LiveLocation loc;
   final String fallbackCity;
   final Color ink;
+  final Color? fill;
   final VoidCallback onTap;
-  const _LocationRow({required this.loc, required this.fallbackCity, required this.ink, required this.onTap});
+  const _LocationRow({required this.loc, required this.fallbackCity, required this.ink, this.fill, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -459,7 +471,7 @@ class _LocationRow extends StatelessWidget {
       }
     }
     return Material(
-      color: ink.withValues(alpha: .10),
+      color: fill ?? ink.withValues(alpha: .10),
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         key: const ValueKey('location-row'),
@@ -485,4 +497,18 @@ class _LocationRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The slanted top edge of the yellow band (higher on the right, like the angled shapes on the cover).
+class _SlantClipper extends CustomClipper<Path> {
+  const _SlantClipper();
+  @override
+  Path getClip(Size size) => Path()
+    ..moveTo(0, 12)
+    ..lineTo(size.width, 0)
+    ..lineTo(size.width, size.height)
+    ..lineTo(0, size.height)
+    ..close();
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
