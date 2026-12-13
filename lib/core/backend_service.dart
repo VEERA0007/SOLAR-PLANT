@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 /// Single month entry returned by a live DISCOM / USC lookup.
@@ -183,20 +184,55 @@ const List<(String id, String label, String portalUrl)> kInverterBrands = [
   ('growatt', 'Growatt ShineServer', 'https://server.growatt.com'),
   ('sungrow', 'Sungrow iSolarCloud', 'https://www.isolarcloud.com'),
   ('goodwe', 'GoodWe SEMS Portal', 'https://www.semsportal.com'),
-  ('polygun', 'Polycab', 'https://minvertermonitoring.polycab.com'),
+  ('polycab', 'Polycab', 'https://pv.polycabmonitoring.com/dist/#/login/index'),
   ('pure', 'PURE / PuREPower Solar', 'https://pureenergy.co.in'),
   ('hitachi', 'Hitachi Solar (Hi-Rel)', 'https://www.hitachi-hirel.com'),
 ];
 
 /// The makes the app lists when someone connects an inverter. The other adapters stay in the code (and a plant
 /// already saved with one of them keeps working), but they are hidden from the list.
-const Set<String> kOfferedInverterBrands = {'soliscloud', 'polygun'};
+const Set<String> kOfferedInverterBrands = {'soliscloud', 'polycab'};
 
-/// Polycab's monitoring portals, tried in this order when someone signs in with their Polycab login. Both are
-/// SolisCloud-style web apps on Polycab's own hosts.
-const List<String> kPolycabPortals = [
-  'https://minvertermonitoring.polycab.com',
-  'https://pv.polycabmonitoring.com',
+/// Plants saved before the Polycab make was renamed carry the old id.
+String _canonBrand(String? b) => b == 'polygun' ? 'polycab' : (b ?? 'soliscloud');
+
+// The standard AES substitution tables (FIPS-197), used by the Polycab request signing below.
+const List<int> _aesSboxTable = [
+  0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+  0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+  0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+  0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+  0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+  0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+  0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+  0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+  0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+  0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+  0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+  0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+  0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+  0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+  0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+  0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+];
+
+const List<int> _aesInvSboxTable = [
+  0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
+  0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
+  0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
+  0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
+  0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
+  0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
+  0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
+  0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
+  0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
+  0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
+  0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
+  0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
+  0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+  0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
+  0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
+  0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
 ];
 
 /// Saved configuration for the 2-option Inverter Sync Hub.
@@ -235,7 +271,7 @@ class InverterConfig {
 
   factory InverterConfig.fromJson(Map<String, dynamic> j) => InverterConfig(
         authMode: (j['authMode'] as String?) == 'api' ? 'api' : 'website',
-        brand: (j['brand'] as String?) ?? 'soliscloud',
+        brand: _canonBrand(j['brand'] as String?),
         username: (j['username'] as String?) ?? '',
         apiKey: (j['apiKey'] as String?) ?? '',
         stationId: (j['stationId'] as String?) ?? '',
@@ -322,7 +358,7 @@ class InverterSnapshot {
       };
 
   factory InverterSnapshot.fromJson(Map<String, dynamic> j) => InverterSnapshot(
-        brand: (j['brand'] as String?) ?? 'soliscloud',
+        brand: _canonBrand(j['brand'] as String?),
         authMode: (j['authMode'] as String?) ?? 'website',
         plantName: (j['plantName'] as String?) ?? '',
         plantStatus: (j['plantStatus'] as String?) ?? 'online',
@@ -1560,10 +1596,10 @@ class BackendService {
 
   static const String _ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-  /// The SolisCloud web app's handshake (signing prefix, key, version) per portal host. Polycab's monitoring
-  /// portal is a SolisCloud-style web app on its own host, so each host keeps its own copy for 12 hours.
-  static const String _solisHost = 'https://www.soliscloud.com';
-  static final Map<String, ({String prefix, String webKey, String version, int at})> _solisWebCfgCache = {};
+  static String? _solisWebPrefix;
+  static String? _solisWebKey;
+  static String _solisWebVersion = '5.3.121';
+  static int _solisWebFetchedAtMs = 0;
 
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncInverterDirect({
     required InverterConfig config,
@@ -1800,48 +1836,36 @@ class BackendService {
     return _syncSolisCloudWebDirect(config, password);
   }
 
-  static Future<({String prefix, String webKey, String version, String host})> _getSolisWebConfig({
+  static Future<({String prefix, String webKey, String version})> _getSolisWebConfig({
     bool forceRefresh = false,
-    String host = _solisHost,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final cached = _solisWebCfgCache[host];
-    if (!forceRefresh && cached != null && (now - cached.at) < 12 * 60 * 60 * 1000) {
-      return (prefix: cached.prefix, webKey: cached.webKey, version: cached.version, host: host);
+    if (!forceRefresh &&
+        _solisWebPrefix != null &&
+        _solisWebKey != null &&
+        (now - _solisWebFetchedAtMs) < 12 * 60 * 60 * 1000) {
+      return (prefix: _solisWebPrefix!, webKey: _solisWebKey!, version: _solisWebVersion);
     }
-    final portal = Uri.parse(host).host;
 
     final loginResp = await http
         .get(
-          Uri.parse('$host/login'),
+          Uri.parse('https://www.soliscloud.com/login'),
           headers: const {
             'User-Agent': _ua,
             'Accept': 'text/html,application/xhtml+xml,*/*',
           },
         )
         .timeout(const Duration(seconds: 15));
-    if (loginResp.statusCode >= 400) {
-      throw Exception('$portal did not open (HTTP ${loginResp.statusCode}).');
-    }
 
-    // the web app's main script: on SolisCloud it sits on its CDN, on a white-label portal it is usually
-    // served by the portal itself (absolute or relative link)
-    var bundleUrl = RegExp(r'''https://ui-cdn\.soliscloud\.com[^"'<>]*?/index-[A-Za-z0-9_\-]+\.js''')
-        .firstMatch(loginResp.body)
-        ?.group(0);
-    bundleUrl ??= () {
-      final m = RegExp(r'''src=["']([^"'<>]*?/index-[A-Za-z0-9_\-]+\.js)["']''').firstMatch(loginResp.body);
-      return m == null ? null : Uri.parse('$host/login').resolve(m.group(1)!).toString();
-    }();
-    if (bundleUrl == null) {
-      throw Exception(host == _solisHost
-          ? 'Could not load SolisCloud web portal bundle.'
-          : '$portal is not a SolisCloud-style portal (its login page has no web app script).');
+    final jsMatch = RegExp(r'''https://ui-cdn\.soliscloud\.com[^"'<>]*?/index-[A-Za-z0-9_\-]+\.js''')
+        .firstMatch(loginResp.body);
+    if (jsMatch == null || jsMatch.group(0) == null) {
+      throw Exception('Could not load SolisCloud web portal bundle.');
     }
 
     final bundleResp = await http
         .get(
-          Uri.parse(bundleUrl),
+          Uri.parse(jsMatch.group(0)!),
           headers: const {'User-Agent': _ua},
         )
         .timeout(const Duration(seconds: 18));
@@ -1849,9 +1873,7 @@ class BackendService {
 
     final prefixMatch = RegExp(r'"(WEB \d+:)"\+').firstMatch(bundleTxt);
     if (prefixMatch == null || prefixMatch.group(1) == null) {
-      throw Exception(host == _solisHost
-          ? 'Could not initialize SolisCloud web portal handshake.'
-          : 'Could not initialize the $portal web portal handshake.');
+      throw Exception('Could not initialize SolisCloud web portal handshake.');
     }
     final prefix = prefixMatch.group(1)!;
     final kyIdx = prefixMatch.start;
@@ -1876,21 +1898,22 @@ class BackendService {
       }
     }
     if (webKey.isEmpty) {
-      throw Exception(host == _solisHost
-          ? 'Invalid SolisCloud web portal handshake parameters.'
-          : 'Invalid $portal web portal handshake parameters.');
+      throw Exception('Invalid SolisCloud web portal handshake parameters.');
     }
 
     final verMatch = RegExp(r'Version:"([0-9.]+)"').firstMatch(bundleTxt);
     final version = verMatch?.group(1) ?? '5.3.121';
 
-    _solisWebCfgCache[host] = (prefix: prefix, webKey: webKey, version: version, at: now);
-    return (prefix: prefix, webKey: webKey, version: version, host: host);
+    _solisWebPrefix = prefix;
+    _solisWebKey = webKey;
+    _solisWebVersion = version;
+    _solisWebFetchedAtMs = now;
+    return (prefix: prefix, webKey: webKey, version: version);
   }
 
   static Future<({bool ok, int status, Map<String, dynamic>? json})> _solisWebPost({
     required Map<String, String> sessionState,
-    required ({String prefix, String webKey, String version, String host}) webCfg,
+    required ({String prefix, String webKey, String version}) webCfg,
     required String apiPath,
     required Map<String, dynamic> bodyObj,
   }) async {
@@ -1919,8 +1942,8 @@ class BackendService {
       'Device-Id': sessionState['deviceId'] ?? '',
       'Version': webCfg.version,
       'platform': 'Web',
-      'Origin': webCfg.host,
-      'Referer': '${webCfg.host}/overview/plantStation',
+      'Origin': 'https://www.soliscloud.com',
+      'Referer': 'https://www.soliscloud.com/overview/plantStation',
     };
     final cookie = sessionState['cookie'] ?? '';
     if (cookie.isNotEmpty) headers['Cookie'] = cookie;
@@ -1929,7 +1952,7 @@ class BackendService {
 
     final resp = await http
         .post(
-          Uri.parse('${webCfg.host}/api$apiPath'),
+          Uri.parse('https://www.soliscloud.com/api$apiPath'),
           headers: headers,
           body: bodyStr,
         )
@@ -1962,7 +1985,7 @@ class BackendService {
 
   static Future<({bool ok, int status, Map<String, dynamic>? json})> _safeSolisWebPost({
     required Map<String, String> sessionState,
-    required ({String prefix, String webKey, String version, String host}) webCfg,
+    required ({String prefix, String webKey, String version}) webCfg,
     required String apiPath,
     required Map<String, dynamic> bodyObj,
   }) async {
@@ -2098,26 +2121,21 @@ class BackendService {
     );
   }
 
-  /// Signs in to a SolisCloud-style web portal: SolisCloud itself, or a white-label portal such as Polycab's
-  /// (same web app, its own host), and reads every plant of the account.
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncSolisCloudWebDirect(
     InverterConfig config,
-    String password, {
-    String host = _solisHost,
-    String portal = 'SolisCloud',
-  }) async {
+    String password,
+  ) async {
     final user = config.username.trim();
     final pass = password.trim();
-    final portalHost = Uri.parse(host).host;
     if (user.isEmpty || pass.isEmpty) {
       return (
         ok: false,
         snapshot: null,
-        error: 'Enter your $portal email/username and password.',
+        error: 'Enter your SolisCloud email/username and password.',
       );
     }
 
-    var webCfg = await _getSolisWebConfig(host: host);
+    var webCfg = await _getSolisWebConfig();
     final nowUs = DateTime.now().microsecondsSinceEpoch;
     final sessionState = <String, String>{
       'deviceId': '${_md5Hex('$nowUs-solis-a')}${_md5Hex('${nowUs + 7}-solis-b')}',
@@ -2134,7 +2152,7 @@ class BackendService {
     );
 
     if (loginRes.status == 401 || loginRes.status == 403 || loginRes.json == null) {
-      webCfg = await _getSolisWebConfig(forceRefresh: true, host: host);
+      webCfg = await _getSolisWebConfig(forceRefresh: true);
       loginRes = await _solisWebPost(
         sessionState: sessionState,
         webCfg: webCfg,
@@ -2151,15 +2169,15 @@ class BackendService {
           ok: false,
           snapshot: null,
           error:
-              '$portal requested an account verification code (${serverMsg.isEmpty ? '2-step verification' : serverMsg}). Sign in once on $portalHost to trust your account.',
+              'SolisCloud requested an account verification code (${serverMsg.isEmpty ? '2-step verification' : serverMsg}). Sign in once on www.soliscloud.com to trust your account, or use API Integration.',
         );
       }
       return (
         ok: false,
         snapshot: null,
         error: serverMsg.isNotEmpty
-            ? '$portal login failed: $serverMsg'
-            : '$portal login failed (HTTP ${loginRes.status}). Check your $portalHost email and password.',
+            ? 'SolisCloud login failed: $serverMsg'
+            : 'SolisCloud login failed (HTTP ${loginRes.status}). Check your www.soliscloud.com email and password.',
       );
     }
 
@@ -2259,8 +2277,8 @@ class BackendService {
         ok: false,
         snapshot: null,
         error: apiErr.isNotEmpty
-            ? 'Signed in to $portalHost, but $portal returned: $apiErr'
-            : 'Signed in to $portalHost, but no plant or inverter was found on this account.',
+            ? 'Signed in to www.soliscloud.com, but SolisCloud returned: $apiErr'
+            : 'Signed in to www.soliscloud.com, but no plant or inverter was found on this account.',
       );
     }
 
@@ -3682,100 +3700,808 @@ class BackendService {
 
   // ==================== 7. POLYGUN / POLYCAB, PURE / PuREPower, HITACHI ====================
 
+  // -------------------- Polycab Solar Monitoring --------------------
+  //   Monitoring (customers):  https://pv.polycabmonitoring.com/dist/#/login/index
+  //   Operation / installer:   https://pro.polycabmonitoring.com
+  // Both portals sign every request with AES-256-CBC over the sorted fields (what the web pages do) and
+  // answer with JSON. Plain AES is written out here so no extra package is needed.
+  static const String _polycabPvRoot = 'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php';
+  static const String _polycabProRoot = 'https://pro.polycabmonitoring.com/API/CodeIgniter/index.php';
+  static const String _polycabApiBase = '$_polycabPvRoot/Senergytec/web/v2';
+  static const String _polycabAesKey = '05469137076236813460585715952089';
+  static const String _polycabAesIv = '5161557162012237';
+  static const String _polycabPwdKey = '5587391672468425';
+  static const String _polycabPwdIv = '7915378420485316';
+  static final Uint8List _aesSbox = Uint8List.fromList(_aesSboxTable);
+  static final Uint8List _aesInvSbox = Uint8List.fromList(_aesInvSboxTable);
+
+  /// Multiplication in GF(2^8) (AES field), used by the inverse MixColumns step.
+  static int _gfMul(int a, int b) {
+    var p = 0;
+    for (var i = 0; i < 8; i++) {
+      if ((b & 1) != 0) p ^= a;
+      final hi = a & 0x80;
+      a = (a << 1) & 0xff;
+      if (hi != 0) a ^= 0x1b;
+      b >>= 1;
+    }
+    return p;
+  }
+
+  static String _aes256CbcEncryptBase64(String plainText, String keyStr, String ivStr) {
+    const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
+    final key = Uint8List.fromList(utf8.encode(keyStr));
+    final iv = Uint8List.fromList(utf8.encode(ivStr));
+    final rk = Uint8List(240);
+    rk.setRange(0, 32, key);
+    var rconIdx = 1;
+    for (var i = 32; i < 240; i += 4) {
+      var t0 = rk[i - 4];
+      var t1 = rk[i - 3];
+      var t2 = rk[i - 2];
+      var t3 = rk[i - 1];
+      if (i % 32 == 0) {
+        final tmp = t0;
+        t0 = _aesSbox[t1] ^ rcon[rconIdx++];
+        t1 = _aesSbox[t2];
+        t2 = _aesSbox[t3];
+        t3 = _aesSbox[tmp];
+      } else if (i % 32 == 16) {
+        t0 = _aesSbox[t0];
+        t1 = _aesSbox[t1];
+        t2 = _aesSbox[t2];
+        t3 = _aesSbox[t3];
+      }
+      rk[i] = rk[i - 32] ^ t0;
+      rk[i + 1] = rk[i - 31] ^ t1;
+      rk[i + 2] = rk[i - 30] ^ t2;
+      rk[i + 3] = rk[i - 29] ^ t3;
+    }
+
+    int xtime(int x) => ((x << 1) ^ ((x & 0x80) != 0 ? 0x1b : 0)) & 0xff;
+
+    final raw = utf8.encode(plainText);
+    final padLen = 16 - (raw.length % 16);
+    final padded = Uint8List(raw.length + padLen);
+    padded.setRange(0, raw.length, raw);
+    for (var i = raw.length; i < padded.length; i++) {
+      padded[i] = padLen;
+    }
+
+    final out = Uint8List(padded.length);
+    final prev = Uint8List.fromList(iv);
+    final st = Uint8List(16);
+
+    for (var off = 0; off < padded.length; off += 16) {
+      for (var i = 0; i < 16; i++) {
+        st[i] = padded[off + i] ^ prev[i] ^ rk[i];
+      }
+      for (var round = 1; round <= 14; round++) {
+        for (var i = 0; i < 16; i++) {
+          st[i] = _aesSbox[st[i]];
+        }
+        var t = st[1];
+        st[1] = st[5];
+        st[5] = st[9];
+        st[9] = st[13];
+        st[13] = t;
+        t = st[2];
+        st[2] = st[10];
+        st[10] = t;
+        t = st[6];
+        st[6] = st[14];
+        st[14] = t;
+        t = st[15];
+        st[15] = st[11];
+        st[11] = st[7];
+        st[7] = st[3];
+        st[3] = t;
+
+        if (round < 14) {
+          for (var c = 0; c < 4; c++) {
+            final idx = c * 4;
+            final a0 = st[idx];
+            final a1 = st[idx + 1];
+            final a2 = st[idx + 2];
+            final a3 = st[idx + 3];
+            final x = a0 ^ a1 ^ a2 ^ a3;
+            st[idx] = a0 ^ x ^ xtime(a0 ^ a1);
+            st[idx + 1] = a1 ^ x ^ xtime(a1 ^ a2);
+            st[idx + 2] = a2 ^ x ^ xtime(a2 ^ a3);
+            st[idx + 3] = a3 ^ x ^ xtime(a3 ^ a0);
+          }
+        }
+        final rOff = round * 16;
+        for (var k = 0; k < 16; k++) {
+          st[k] ^= rk[rOff + k];
+        }
+      }
+      out.setRange(off, off + 16, st);
+      prev.setRange(0, 16, st);
+    }
+    return base64Encode(out);
+  }
+
+  /// Pure-Dart FIPS-197 AES-128-CBC PKCS7 decryption matching CryptoJS on pro.polycabmonitoring.com.
+  static String? _aes128CbcDecryptBase64(String b64Cipher, String keyStr, String ivStr) {
+    try {
+      const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+      final key = Uint8List.fromList(utf8.encode(keyStr));
+      final iv = Uint8List.fromList(utf8.encode(ivStr));
+      final cipher = base64Decode(b64Cipher.trim());
+      if (cipher.isEmpty || cipher.length % 16 != 0) return null;
+
+      final rk = Uint8List(176);
+      rk.setRange(0, 16, key);
+      var rconIdx = 1;
+      for (var i = 16; i < 176; i += 4) {
+        var t0 = rk[i - 4];
+        var t1 = rk[i - 3];
+        var t2 = rk[i - 2];
+        var t3 = rk[i - 1];
+        if (i % 16 == 0) {
+          final tmp = t0;
+          t0 = _aesSbox[t1] ^ rcon[rconIdx++];
+          t1 = _aesSbox[t2];
+          t2 = _aesSbox[t3];
+          t3 = _aesSbox[tmp];
+        }
+        rk[i] = rk[i - 16] ^ t0;
+        rk[i + 1] = rk[i - 15] ^ t1;
+        rk[i + 2] = rk[i - 14] ^ t2;
+        rk[i + 3] = rk[i - 13] ^ t3;
+      }
+
+      final out = Uint8List(cipher.length);
+      final prev = Uint8List.fromList(iv);
+      final st = Uint8List(16);
+
+      for (var off = 0; off < cipher.length; off += 16) {
+        for (var i = 0; i < 16; i++) {
+          st[i] = cipher[off + i] ^ rk[160 + i];
+        }
+        for (var round = 9; round >= 0; round--) {
+          // InvShiftRows
+          var t = st[13];
+          st[13] = st[9];
+          st[9] = st[5];
+          st[5] = st[1];
+          st[1] = t;
+          t = st[2];
+          st[2] = st[10];
+          st[10] = t;
+          t = st[6];
+          st[6] = st[14];
+          st[14] = t;
+          t = st[3];
+          st[3] = st[7];
+          st[7] = st[11];
+          st[11] = st[15];
+          st[15] = t;
+
+          // InvSubBytes
+          for (var i = 0; i < 16; i++) {
+            st[i] = _aesInvSbox[st[i]];
+          }
+
+          // AddRoundKey
+          final rOff = round * 16;
+          for (var k = 0; k < 16; k++) {
+            st[k] ^= rk[rOff + k];
+          }
+
+          // InvMixColumns (for rounds 9..1)
+          if (round > 0) {
+            for (var c = 0; c < 4; c++) {
+              final idx = c * 4;
+              final s0 = st[idx];
+              final s1 = st[idx + 1];
+              final s2 = st[idx + 2];
+              final s3 = st[idx + 3];
+              st[idx] = _gfMul(0x0e, s0) ^ _gfMul(0x0b, s1) ^ _gfMul(0x0d, s2) ^ _gfMul(0x09, s3);
+              st[idx + 1] = _gfMul(0x09, s0) ^ _gfMul(0x0e, s1) ^ _gfMul(0x0b, s2) ^ _gfMul(0x0d, s3);
+              st[idx + 2] = _gfMul(0x0d, s0) ^ _gfMul(0x09, s1) ^ _gfMul(0x0e, s2) ^ _gfMul(0x0b, s3);
+              st[idx + 3] = _gfMul(0x0b, s0) ^ _gfMul(0x0d, s1) ^ _gfMul(0x09, s2) ^ _gfMul(0x0e, s3);
+            }
+          }
+        }
+        for (var i = 0; i < 16; i++) {
+          out[off + i] = st[i] ^ prev[i];
+          prev[i] = cipher[off + i];
+        }
+      }
+
+      final pad = out.last;
+      if (pad < 1 || pad > 16) return null;
+      return utf8.decode(out.sublist(0, out.length - pad));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static String? polycabDecryptMemberPwd(String encrypted) {
+    final innerB64 = _aes128CbcDecryptBase64(encrypted, _polycabPwdKey, _polycabPwdIv);
+    if (innerB64 == null || innerB64.isEmpty) return null;
+    try {
+      final jsonText = utf8.decode(base64Decode(innerB64.trim()));
+      final parsed = jsonDecode(jsonText);
+      if (parsed is Map && parsed['password'] is String) {
+        return parsed['password'] as String;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @visibleForTesting
+  static String polycabSignPayload(Map<String, dynamic> payload) {
+    final keys = payload.keys.where((k) {
+      if (k == 'sign') return false;
+      final v = payload[k];
+      if (v == null || v is bool) return false;
+      if (v is String && v.isEmpty) return false;
+      return true;
+    }).toList()
+      ..sort();
+    final buf = StringBuffer();
+    for (final k in keys) {
+      final v = payload[k];
+      if (v is List) {
+        buf.write('$k=Array&');
+      } else {
+        buf.write('$k=$v&');
+      }
+    }
+    var raw = buf.toString();
+    raw = raw.replaceAll(RegExp(r'^&+|&+$'), '');
+    raw = '$raw&$_polycabAesKey';
+    return _aes256CbcEncryptBase64(raw, _polycabAesKey, _polycabAesIv);
+  }
+
+  static Future<dynamic> _polycabPostRawUrl(
+    String fullUrl,
+    Map<String, dynamic> body, {
+    String token = '',
+    bool isProOrigin = false,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final cleaned = <String, dynamic>{};
+    for (final e in body.entries) {
+      if (e.key != 'sign') cleaned[e.key] = e.value;
+    }
+    final signed = <String, dynamic>{
+      'sign': polycabSignPayload(cleaned),
+      ...cleaned,
+    };
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(fullUrl),
+            headers: {
+              'Content-Type': 'application/json;charset=UTF-8',
+              'Accept': 'application/json, text/plain, */*',
+              'Origin': isProOrigin ? 'https://pro.polycabmonitoring.com' : 'https://pv.polycabmonitoring.com',
+              'Referer': isProOrigin ? 'https://pro.polycabmonitoring.com/' : 'https://pv.polycabmonitoring.com/dist/',
+              'User-Agent': _ua,
+              'Authorization': token,
+            },
+            body: jsonEncode(signed),
+          )
+          .timeout(timeout);
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      try {
+        return jsonDecode(resp.body);
+      } catch (_) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _polycabPost(
+    String path,
+    Map<String, dynamic> body, {
+    String token = '',
+    String apiBase = _polycabApiBase,
+    bool isProOrigin = false,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final res = await _polycabPostRawUrl(
+      '$apiBase$path',
+      body,
+      token: token,
+      isProOrigin: isProOrigin,
+      timeout: timeout,
+    );
+    return res is Map ? res.cast<String, dynamic>() : null;
+  }
+
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncPolygunDirect(
     InverterConfig config,
     String password,
     String apiSecret,
   ) async {
-    final isApi = config.authMode == 'api';
-    if (isApi) {
-      final keyId = config.apiKey.trim();
-      final keySec = apiSecret.trim();
-      if (RegExp(r'^\d{15,24}$').hasMatch(keyId) && keySec.isNotEmpty) {
-        final polyApi = await _syncSolisCloudApiDirect(
-          config,
-          keyId,
-          keySec,
-          apiBase: 'https://minvertermonitoring.polycab.com:13333',
-        );
-        if (polyApi.ok && polyApi.snapshot != null) {
-          return (
-            ok: true,
-            snapshot: _rebrandSnapshot(polyApi.snapshot!, 'polygun', 'Polycab'),
-            error: null,
-          );
-        }
-        final solisApi = await _syncSolisCloudApiDirect(config, keyId, keySec);
-        if (solisApi.ok && solisApi.snapshot != null) {
-          return (
-            ok: true,
-            snapshot: _rebrandSnapshot(solisApi.snapshot!, 'polygun', 'Polycab'),
-            error: null,
-          );
-        }
-        return (
-          ok: false,
-          snapshot: null,
-          error: polyApi.error ?? solisApi.error ?? 'Polycab API sync failed.',
-        );
-      }
-      final sm = await _syncSolarmanDirect(config, password, apiSecret);
-      if (sm.ok && sm.snapshot != null) {
-        return (
-          ok: true,
-          snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polycab'),
-          error: null,
-        );
-      }
+    if (kIsWeb) {
       return (
         ok: false,
         snapshot: null,
-        error: sm.error ?? 'Enter your Polycab API Key & Secret or Custom HTTPS JSON Endpoint.',
+        error: 'Polycab blocks sign-in from a web browser. Open the Android app to connect a Polycab plant.',
       );
     }
 
-    // Website mode. Polycab's own monitoring portals come first (they are SolisCloud-style web apps on Polycab's
-    // hosts), then the other cloud platforms inverter sticks are sold with. The reason each step failed is kept,
-    // so a failed login says what went wrong instead of one vague line.
-    final tried = <String>[];
-    Future<InverterSnapshot?> attempt(
-      String name,
-      Future<({bool ok, InverterSnapshot? snapshot, String? error})> Function() run,
-    ) async {
+    final isApi = config.authMode == 'api';
+    final username = config.username.trim();
+    final cleanPwd = password.replaceFirst('\\', '');
+    final stIdParam = config.stationId.trim();
+    final invSnParam = config.inverterSerial.trim();
+    final deadlineMs = DateTime.now().millisecondsSinceEpoch + 18000;
+    bool hasTimeLeft([int reserveMs = 1500]) => DateTime.now().millisecondsSinceEpoch < (deadlineMs - reserveMs);
+
+    // 1. Official Polycab Monitoring (pv.polycabmonitoring.com) & Operation/Installer OSS (pro.polycabmonitoring.com)
+    if (!isApi && username.isNotEmpty && cleanPwd.isNotEmpty) {
       try {
-        final r = await run();
-        final snap = r.snapshot;
-        if (r.ok && snap != null) return snap.brand == 'polygun' ? snap : _rebrandSnapshot(snap, 'polygun', 'Polycab');
-        tried.add('$name: ${r.error ?? 'no answer'}');
-      } catch (e) {
-        final msg = e.toString().replaceFirst('Exception: ', '');
-        tried.add(msg.startsWith(name) ? msg : '$name: $msg');
-      }
-      return null;
-    }
+        var authModeLabel = 'monitoring';
+        var primaryToken = '';
+        var primaryMemberAutoId = '';
+        var activeApiBase = _polycabApiBase;
+        var activeIsPro = false;
 
-    for (final host in kPolycabPortals) {
-      final snap = await attempt(
-        Uri.parse(host).host,
-        () => _syncSolisCloudWebDirect(config, password, host: host, portal: 'Polycab'),
-      );
-      if (snap != null) return (ok: true, snapshot: snap, error: null);
+        final allEntries = <({
+          Map<String, dynamic> group,
+          String memberAutoId,
+          String token,
+          String apiBase,
+          bool isPro,
+          String ownerLabel,
+        })>[];
+        final seenGroupIds = <String>{};
+
+        void ingestGroups(
+          List<Map<String, dynamic>> rawGroups,
+          String memberAutoId,
+          String token,
+          String apiBase,
+          bool isPro,
+          String ownerLabel,
+        ) {
+          final visible = rawGroups.where((g) => g['view'] != false).toList();
+          final list = visible.isNotEmpty ? visible : rawGroups;
+          for (final g in list) {
+            final gid = _pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+            if (gid.isEmpty || !seenGroupIds.add(gid)) continue;
+            allEntries.add((
+              group: g,
+              memberAutoId: memberAutoId,
+              token: token,
+              apiBase: apiBase,
+              isPro: isPro,
+              ownerLabel: ownerLabel,
+            ));
+            if (allEntries.length >= 50) break;
+          }
+        }
+
+        // Parallelize Monitoring Tab + Operation/Installer (OSS) Tab logins (~0.8s instead of ~3s)
+        final loginResults = await Future.wait<dynamic>([
+          _polycabPost(
+            '/Inverterapi/UserLogin_v1',
+            {'MemberID': username, 'Password': cleanPwd, 'type': '1'},
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPost(
+            '/Inverterapi/UserLogin',
+            {'MemberID': username, 'Password': cleanPwd, 'remember': false, 'type': '1'},
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPostRawUrl(
+            '$_polycabProRoot/v2/operationAes256/login',
+            {'MemberID': username, 'PassWord': cleanPwd},
+            isProOrigin: true,
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPostRawUrl(
+            '$_polycabPvRoot/v2/operationAes256/login',
+            {'MemberID': username, 'PassWord': cleanPwd},
+            isProOrigin: false,
+            timeout: const Duration(seconds: 7),
+          ),
+        ]);
+
+        final v1Json = loginResults[0] is Map ? (loginResults[0] as Map).cast<String, dynamic>() : null;
+        final v0Json = loginResults[1] is Map ? (loginResults[1] as Map).cast<String, dynamic>() : null;
+        final proOssRaw = loginResults[2];
+        final pvOssRaw = loginResults[3];
+
+        final Map<String, dynamic>? loginJson =
+            (v1Json != null && _str(v1Json['status']).toLowerCase() == 'ok')
+                ? v1Json
+                : ((v0Json != null && _str(v0Json['status']).toLowerCase() == 'ok') ? v0Json : null);
+
+        if (loginJson != null) {
+          primaryMemberAutoId = _str(loginJson['MemberAutoID'] ?? loginJson['AutoID'] ?? loginJson['AutoId'] ?? loginJson['id']);
+          primaryToken = _str(loginJson['token'] ?? loginJson['Token']);
+          if (primaryToken.isNotEmpty && primaryMemberAutoId.isNotEmpty) {
+            final initBatch = await Future.wait<Map<String, dynamic>?>([
+              _polycabPost(
+                '/Inverterapi/GroupList',
+                {'MemberAutoID': primaryMemberAutoId, 'inputValue': ''},
+                token: primaryToken,
+                timeout: const Duration(seconds: 7),
+              ),
+              _polycabPost(
+                '/Inverterapi/getAllAllMember',
+                {'MemberAutoID': primaryMemberAutoId},
+                token: primaryToken,
+                timeout: const Duration(seconds: 6),
+              ),
+            ]);
+
+            final groupJson = initBatch[0];
+            final subRes = initBatch[1];
+            final rawGroups = _asListOfMaps(groupJson?['AllGroupList'] ?? groupJson?['GroupList']);
+            ingestGroups(rawGroups, primaryMemberAutoId, primaryToken, _polycabApiBase, false, '');
+
+            // Sub-member hierarchy under Monitoring account (batched in groups of 6)
+            final subRows = _asListOfMaps(subRes?['data'])
+                .where((sub) {
+                  final subId = _pickStr(sub, ['AutoID', 'MemberAutoID', 'id']);
+                  return subId.isNotEmpty && subId != primaryMemberAutoId;
+                })
+                .take(15)
+                .toList();
+
+            for (var i = 0; i < subRows.length && allEntries.length < 50 && hasTimeLeft(2000); i += 6) {
+              final batch = subRows.skip(i).take(6).toList();
+              final results = await Future.wait(batch.map((sub) async {
+                final subId = _pickStr(sub, ['AutoID', 'MemberAutoID', 'id']);
+                final sg = await _polycabPost(
+                  '/Inverterapi/GroupList',
+                  {'MemberAutoID': subId, 'inputValue': ''},
+                  token: primaryToken,
+                  timeout: const Duration(seconds: 6),
+                );
+                return (subId: subId, memberLabel: _pickStr(sub, ['MemberID']), sg: sg);
+              }));
+              for (final r in results) {
+                if (allEntries.length >= 50) break;
+                ingestGroups(
+                  _asListOfMaps(r.sg?['AllGroupList']),
+                  r.subId,
+                  primaryToken,
+                  _polycabApiBase,
+                  false,
+                  r.memberLabel,
+                );
+              }
+            }
+          }
+        } else {
+          // Step B: Operation / Installer (OSS) Tab login -> pro.polycabmonitoring.com
+          var ossToken = '';
+          var ossRoot = _polycabProRoot;
+          var ossIsPro = true;
+
+          if (proOssRaw is Map && _str(proOssRaw['status']).toLowerCase() == 'success' && _str(proOssRaw['token']).isNotEmpty) {
+            ossToken = _str(proOssRaw['token']);
+            ossRoot = _polycabProRoot;
+            ossIsPro = true;
+          } else if (pvOssRaw is Map && _str(pvOssRaw['status']).toLowerCase() == 'success' && _str(pvOssRaw['token']).isNotEmpty) {
+            ossToken = _str(pvOssRaw['token']);
+            ossRoot = _polycabPvRoot;
+            ossIsPro = false;
+          }
+
+          if (ossToken.isNotEmpty) {
+            authModeLabel = 'operation_oss';
+            primaryToken = ossToken;
+            activeApiBase = '$ossRoot/Senergytec/web/v2';
+            activeIsPro = ossIsPro;
+
+            final now = DateTime.now();
+            final inDate =
+                '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+            final inTime =
+                '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+
+            // Fetch pages 1 & 2 in parallel
+            final pageResults = await Future.wait<dynamic>([
+              for (final page in const [1, 2])
+                _polycabPostRawUrl(
+                  '$ossRoot/v2/operationAes256/terminaluserinfo',
+                  {
+                    'MemberID': username,
+                    'OperationName': '',
+                    'Page': page,
+                    'Search': '',
+                    'inDate': inDate,
+                    'inTime': inTime,
+                    'status': 0,
+                    'GoodsID': '',
+                    'InstallDate': '',
+                  },
+                  token: ossToken,
+                  isProOrigin: ossIsPro,
+                  timeout: const Duration(seconds: 7),
+                ),
+            ]);
+
+            final terminalUsers = <Map<String, dynamic>>[];
+            final seenUsers = <String>{};
+            for (final pageData in pageResults) {
+              final rows = pageData is List
+                  ? _asListOfMaps(pageData)
+                  : (pageData is Map ? _asListOfMaps(pageData['data']) : <Map<String, dynamic>>[]);
+              for (final row in rows) {
+                final uid = _pickStr(row, ['MemberID', 'memberId', 'MemberAutoID', 'AutoID']);
+                if (uid.isNotEmpty && seenUsers.add(uid)) {
+                  terminalUsers.add(row);
+                }
+              }
+            }
+
+            final senergyBase = '$ossRoot/Senergytec/web/v2';
+            final cappedUsers = terminalUsers.take(18).toList();
+            for (var i = 0; i < cappedUsers.length && allEntries.length < 50 && hasTimeLeft(2500); i += 6) {
+              final batch = cappedUsers.skip(i).take(6).toList();
+              final batchOut = await Future.wait(batch.map((userRow) async {
+                final custMemberId = _pickStr(userRow, ['MemberID', 'memberId']);
+                var custAutoId = _pickStr(userRow, ['MemberAutoID', 'AutoID', 'memberAutoId']);
+                var custToken = ossToken;
+
+                if (custAutoId.isEmpty && custMemberId.isNotEmpty && hasTimeLeft(2000)) {
+                  final encRaw = await _polycabPostRawUrl(
+                    '$senergyBase/Inverterapi/getEncryptPWD',
+                    {'MemberID': custMemberId},
+                    token: ossToken,
+                    isProOrigin: ossIsPro,
+                    timeout: const Duration(seconds: 5),
+                  );
+                  final encStr = encRaw is String
+                      ? encRaw
+                      : (encRaw is Map ? _pickStr(encRaw.cast<String, dynamic>(), ['data', 'password', 'pwd']) : '');
+                  final decPwd = encStr.isNotEmpty ? _polycabDecryptMemberPwd(encStr) : null;
+                  if (decPwd != null && hasTimeLeft(1800)) {
+                    final custLogin = await _polycabPost(
+                      '/Inverterapi/UserLogin',
+                      {
+                        'MemberID': custMemberId,
+                        'Password': decPwd,
+                        'remember': false,
+                        'type': '1',
+                      },
+                      token: ossToken,
+                      apiBase: senergyBase,
+                      isProOrigin: ossIsPro,
+                      timeout: const Duration(seconds: 5),
+                    );
+                    if (custLogin != null) {
+                      custAutoId = _pickStr(custLogin, ['MemberAutoID', 'AutoID']);
+                      final ct = _pickStr(custLogin, ['token']);
+                      if (ct.isNotEmpty) custToken = ct;
+                    }
+                  }
+                }
+
+                if (custAutoId.isEmpty || !hasTimeLeft(1500)) return null;
+                final gRes = await _polycabPost(
+                  '/Inverterapi/GroupList',
+                  {'MemberAutoID': custAutoId, 'inputValue': ''},
+                  token: custToken,
+                  apiBase: senergyBase,
+                  isProOrigin: ossIsPro,
+                  timeout: const Duration(seconds: 6),
+                );
+                return (
+                  custAutoId: custAutoId,
+                  custToken: custToken,
+                  custMemberId: custMemberId,
+                  groups: _asListOfMaps(gRes?['AllGroupList']),
+                );
+              }));
+
+              for (final item in batchOut) {
+                if (item == null || allEntries.length >= 50) continue;
+                if (primaryMemberAutoId.isEmpty) primaryMemberAutoId = item.custAutoId;
+                ingestGroups(
+                  item.groups,
+                  item.custAutoId,
+                  item.custToken,
+                  senergyBase,
+                  ossIsPro,
+                  item.custMemberId,
+                );
+              }
+            }
+          }
+        }
+
+        if (primaryToken.isNotEmpty && allEntries.isNotEmpty) {
+          final discovered = <StationRef>[];
+          for (final entry in allEntries) {
+            final g = entry.group;
+            final gid = _pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+            if (gid.isEmpty) continue;
+            final rawName = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+                ? _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name'])
+                : 'Polycab Plant $gid';
+            final gName = entry.ownerLabel.isNotEmpty &&
+                    !rawName.toLowerCase().contains(entry.ownerLabel.toLowerCase())
+                ? '$rawName (${entry.ownerLabel})'
+                : rawName;
+            final cap = _pickNum(g, ['GoodsKWP', 'Capacity', 'kwp']);
+            final pacW = _pickNum(g, ['CurrPac', 'Pac', 'Power']);
+            final eDayWh = _pickNum(g, ['EToday', 'eToday']);
+            discovered.add(StationRef(
+              gid,
+              gName,
+              kwp: cap != null ? _round2(cap) : null,
+              liveKw: pacW != null ? _round2(pacW / 1000.0) : null,
+              todayKwh: eDayWh != null ? _round2(eDayWh / 1000.0) : null,
+            ));
+          }
+
+          var chosenEntry = allEntries.first;
+          if (stIdParam.isNotEmpty) {
+            for (final entry in allEntries) {
+              final gid = _pickStr(entry.group, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+              final gn = _pickStr(entry.group, ['GoodsTypeName', 'GroupName', 'Name']).toLowerCase();
+              if (gid == stIdParam || gn.contains(stIdParam.toLowerCase())) {
+                chosenEntry = entry;
+                break;
+              }
+            }
+          }
+
+          final chosen = chosenEntry.group;
+          final chosenId = _pickStr(chosen, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+          final matchedRef = discovered.where((d) => d.id == chosenId).toList();
+          final chosenName = matchedRef.isNotEmpty
+              ? matchedRef.first.name
+              : (_pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+                  ? _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name'])
+                  : 'Polycab Plant $chosenId');
+
+          // Fetch GroupDetailInfo (GroupAutoId lowercase d) + GroupDetailList (GroupAutoID) in parallel
+          final detailBatch = await Future.wait<Map<String, dynamic>?>([
+            _polycabPost(
+              '/Inverterapi/GroupDetailInfo',
+              {'MemberAutoID': chosenEntry.memberAutoId, 'GroupAutoId': chosenId},
+              token: chosenEntry.token,
+              apiBase: chosenEntry.apiBase,
+              isProOrigin: chosenEntry.isPro,
+              timeout: const Duration(seconds: 7),
+            ),
+            _polycabPost(
+              '/Inverterapi/GroupDetailList',
+              {'MemberAutoID': chosenEntry.memberAutoId, 'GroupAutoID': chosenId},
+              token: chosenEntry.token,
+              apiBase: chosenEntry.apiBase,
+              isProOrigin: chosenEntry.isPro,
+              timeout: const Duration(seconds: 7),
+            ),
+          ]);
+          final detailJson = detailBatch[0];
+          final invListJson = detailBatch[1];
+          final invs = _asListOfMaps(invListJson?['AllInverterList'] ?? invListJson?['inverterlist'] ?? invListJson?['list']);
+          Map<String, dynamic>? chosenInv = invs.isNotEmpty ? invs.first : null;
+          if (invSnParam.isNotEmpty) {
+            for (final inv in invs) {
+              if (_serialsMatch(invSnParam, _pickStr(inv, ['GoodsID', 'InverterSN', 'SN']))) {
+                chosenInv = inv;
+                break;
+              }
+            }
+          }
+
+          final dMap = detailJson ?? chosen;
+          final pacW = _pickNum(dMap, ['CurrPac', 'Pac']) ?? _pickNum(chosen, ['CurrPac', 'Pac']) ?? 0.0;
+          final eTodayWh = _pickNum(dMap, ['EToday', 'eToday']) ?? _pickNum(chosen, ['EToday', 'eToday']) ?? 0.0;
+          final eMonthWh = _pickNum(dMap, ['EMonth', 'eMonth']) ?? 0.0;
+          final eTotalWh = _pickNum(dMap, ['ETotal', 'eTotal']) ?? _pickNum(chosen, ['ETotal', 'eTotal']) ?? 0.0;
+          final capKw = _pickNum(dMap, ['GoodsKWP', 'Capacity']) ?? _pickNum(chosen, ['GoodsKWP', 'Capacity']) ?? 0.0;
+          final invSn = _pickStr(chosenInv, ['GoodsID', 'InverterSN', 'SN']);
+          final invModel = _pickStr(chosenInv, ['ModelName', 'GoodsName', 'TypeName']);
+          final addr = _pickStr(chosen, ['Address', 'Location']);
+          final stObj = _asMap(chosen['InverterStatus']);
+          final greenCnt = (_pickNum(stObj, ['Green', 'green']) ?? 0).round();
+          final plantStatus = (pacW > 0 || greenCnt > 0) ? 'online' : 'standby';
+
+          return (
+            ok: true,
+            snapshot: InverterSnapshot(
+              brand: 'polycab',
+              authMode: 'website',
+              plantName: chosenName,
+              plantStatus: plantStatus,
+              loggerStatus: plantStatus == 'online' ? 'online' : 'standby',
+              currentKw: _round2(pacW / 1000.0),
+              todayKwh: _round2(eTodayWh / 1000.0),
+              monthKwh: _round2(eMonthWh / 1000.0),
+              totalKwh: _round2(eTotalWh / 1000.0),
+              ratedKw: _round2(capKw),
+              dailyLogs: const [],
+              syncedAt: DateTime.now().millisecondsSinceEpoch,
+              note: 'Polycab Solar Monitoring · ${invSn.isNotEmpty ? invSn : chosenId}',
+              model: invModel,
+              serial: invSn,
+              specs: {
+                if (invModel.isNotEmpty) 'Inverter model': invModel,
+                if (invSn.isNotEmpty) 'Inverter S/N': invSn,
+                if (addr.isNotEmpty) 'Plant address': addr,
+                'Portal': authModeLabel == 'operation_oss' ? 'pro.polycabmonitoring.com' : 'pv.polycabmonitoring.com',
+              },
+              stations: discovered,
+            ),
+            error: null,
+          );
+        }
+
+        if (primaryToken.isNotEmpty && primaryMemberAutoId.isNotEmpty) {
+          final allInvJson = await _polycabPost(
+            '/Inverterapi/getAllMemberInverter',
+            {'AutoId': '', 'MemberAutoID': primaryMemberAutoId},
+            token: primaryToken,
+            apiBase: activeApiBase,
+            isProOrigin: activeIsPro,
+            timeout: const Duration(seconds: 7),
+          );
+          final standalone = _asListOfMaps(allInvJson?['inverterlist'] ?? allInvJson?['AllInverterList']);
+          if (standalone.isNotEmpty) {
+            final stList = <StationRef>[];
+            for (final inv in standalone.take(50)) {
+              final invPac = _pickNum(inv, ['CurrPac', 'Pac']);
+              final invDay = _pickNum(inv, ['EToday', 'eToday']);
+              stList.add(StationRef(
+                _pickStr(inv, ['GoodsID', 'AutoID', 'AutoId', 'id']),
+                _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
+                    ? _pickStr(inv, ['GoodsName', 'GoodsID'])
+                    : 'Polycab Inverter',
+                liveKw: invPac != null ? _round2(invPac / 1000.0) : null,
+                todayKwh: invDay != null ? _round2(invDay / 1000.0) : null,
+              ));
+            }
+            final inv = standalone.first;
+            final pacW = _pickNum(inv, ['CurrPac', 'Pac']) ?? 0.0;
+            final eTodayWh = _pickNum(inv, ['EToday', 'eToday']) ?? 0.0;
+            final eTotalWh = _pickNum(inv, ['ETotal', 'eTotal']) ?? 0.0;
+            final sn = _pickStr(inv, ['GoodsID', 'SN']);
+            return (
+              ok: true,
+              snapshot: InverterSnapshot(
+                brand: 'polycab',
+                authMode: 'website',
+                plantName: _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
+                    ? _pickStr(inv, ['GoodsName', 'GoodsID'])
+                    : 'Polycab Solar Inverter',
+                plantStatus: pacW > 0 ? 'online' : 'standby',
+                loggerStatus: pacW > 0 ? 'online' : 'standby',
+                currentKw: _round2(pacW / 1000.0),
+                todayKwh: _round2(eTodayWh / 1000.0),
+                monthKwh: 0,
+                totalKwh: _round2(eTotalWh / 1000.0),
+                ratedKw: _round2(_pickNum(inv, ['GoodsKWP', 'Capacity']) ?? 0.0),
+                dailyLogs: const [],
+                syncedAt: DateTime.now().millisecondsSinceEpoch,
+                note: 'Polycab Solar Monitoring · $sn',
+                model: _pickStr(inv, ['ModelName', 'TypeName']),
+                serial: sn,
+                specs: {if (sn.isNotEmpty) 'Inverter S/N': sn, 'Portal': 'pv.polycabmonitoring.com'},
+                stations: stList,
+              ),
+              error: null,
+            );
+          }
+        }
+      } catch (_) {}
     }
-    final sm = await attempt('Solarman', () => _syncSolarmanDirect(config, password, apiSecret));
-    if (sm != null) return (ok: true, snapshot: sm, error: null);
-    final shine = await attempt(
-      'ShineMonitor',
-      () => _syncShineMonitorDirect(config, password, brandId: 'polygun', brandLabel: 'Polycab'),
-    );
-    if (shine != null) return (ok: true, snapshot: shine, error: null);
-    final solis = await attempt('SolisCloud', () => _syncSolisCloudWebDirect(config, password));
-    if (solis != null) return (ok: true, snapshot: solis, error: null);
 
     return (
       ok: false,
       snapshot: null,
-      error:
-          'Polycab login failed. Check the username and password you use on the Polycab monitoring portal.\n${tried.map((t) => '• $t').join('\n')}',
+      error: isApi
+          ? 'Polycab Solar Monitoring API authentication failed. Verify your Polycab Member ID and password or switch to Website Login.'
+          : 'Polycab Solar Monitoring (pv.polycabmonitoring.com) login failed. Verify your Member ID/username and password.',
     );
   }
 
