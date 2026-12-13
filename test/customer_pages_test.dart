@@ -91,7 +91,7 @@ void main() {
   group('customer with several plants', () {
     testWidgets('tapping another plant makes it the connected one and keeps the plant list', (t) async {
       final s = await _state(t);
-      const stations = [StationRef(id: '9', name: 'Polycab plant one', kwp: 5), StationRef(id: '10', name: 'Polycab plant two', kwp: 10)];
+      const stations = [StationRef('9', 'Polycab plant one', kwp: 5), StationRef('10', 'Polycab plant two', kwp: 10)];
       s.inverterCfg = InverterConfig(authMode: 'website', brand: 'polycab', username: 'info@genesis.in', stationId: '9');
       s.inverterSnap = _snap(stations: stations);
       await CredStore.save('pw_customer', 'secret');
