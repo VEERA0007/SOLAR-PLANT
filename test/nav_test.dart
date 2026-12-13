@@ -157,26 +157,27 @@ void main() {
       expect(xs[i], greaterThan(xs[i - 1]), reason: 'tab $i sits right of tab ${i - 1}');
     }
     expect(s.visibleTabs, [0, 3, 1, 2, 4]);
-    // the middle tab is the round yellow button: exactly in the middle, between Inverter and Appliance, with no name under it
+    // the middle tab is exactly in the middle, between Inverter and Appliance, with no name under it
     final mid = find.byTooltip('Estimator');
     expect(mid, findsOneWidget);
     expect(_barText('Estimator'), findsNothing, reason: 'the round button carries no name');
     expect(t.getCenter(mid).dx, closeTo(206, 1));
     expect(t.getCenter(mid).dx, allOf(greaterThan(xs[1]), lessThan(xs[2])));
+    // not picked: a plain line icon the same size as the others, with no coloured background
     final disc = t.widget<AnimatedContainer>(find.descendant(of: mid, matching: find.byType(AnimatedContainer)));
-    final dec = disc.decoration! as BoxDecoration;
-    expect(dec.shape, BoxShape.circle);
-    expect((dec.gradient! as LinearGradient).colors, contains(kBrandYellow));
+    expect((disc.decoration! as BoxDecoration).color, Colors.transparent);
+    expect(t.widget<Icon>(_barIcon(TablerIcons.calculator)).size, t.widget<Icon>(_barIcon(TablerIcons.home)).size);
+    expect(t.getSize(_barIcon(TablerIcons.calculator)), t.getSize(_barIcon(TablerIcons.home)));
     await _shot(t, 'nav-employee-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('every tab is on the same two lines: icons and the round button on one, labels on the next', (t) async {
+  testWidgets('every tab is on the same two lines: all the icons on one, labels on the next', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    final disc = t.getCenter(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer))).dy;
+    final disc = t.getCenter(_barIcon(TablerIcons.calculator)).dy;
     for (final icon in [TablerIcons.home, TablerIcons.bolt, TablerIcons.fridge, TablerIcons.tool]) {
-      expect(t.getCenter(_barIcon(icon)).dy, closeTo(disc, 0.6), reason: 'the icon is level with the middle of the round button');
+      expect(t.getCenter(_barIcon(icon)).dy, closeTo(disc, 0.6), reason: 'the icon is level with the middle tab icon');
     }
     final tops = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service']) t.getTopLeft(_barText(l)).dy];
     for (final y in tops) {
@@ -284,7 +285,7 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('the round middle button opens the Estimator, stays yellow (deeper yellow ring, never orange) and hides the highlight', (t) async {
+  testWidgets('picking the middle tab puts its icon, in yellow, on an orange circle and hides the highlight', (t) async {
     final s = await _signedIn(t, UserRole.employee);
     await t.tap(find.byTooltip('Estimator'));
     await t.pump();
@@ -292,10 +293,11 @@ void main() {
     await t.pump(const Duration(milliseconds: 500));
     expect(s.tab, 1);
     final disc = t.widget<AnimatedContainer>(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer)));
-    final border = ((disc.decoration! as BoxDecoration).border! as Border).top.color;
-    expect(border, kCentreRing);
-    expect(border, isNot(kBrandOrange));
-    expect((((disc.decoration! as BoxDecoration).gradient!) as LinearGradient).colors, contains(kBrandYellow), reason: 'still the yellow disc when picked');
+    final dec = disc.decoration! as BoxDecoration;
+    expect(dec.shape, BoxShape.circle);
+    expect(dec.color, kBrandOrange);
+    expect(_iconColor(t, TablerIcons.calculator), kBrandYellow);
+    expect(t.getSize(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer))), const Size(AppNavBar.centreSize, AppNavBar.centreSize));
     final pill = t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity)));
     expect(pill.opacity, 0);
     await _shot(t, 'nav-estimator-selected');

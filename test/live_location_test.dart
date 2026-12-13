@@ -409,27 +409,18 @@ void main() {
       return (s, src, loc);
     }
 
-    bool isLogoGreen(Widget w) {
+    bool isOrangeBlue(Widget w) {
       if (w is! Container) return false;
       final d = w.decoration;
       if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
       final c = (d.gradient! as LinearGradient).colors;
-      return c.first == kLogoGreen && c.last == kLogoGreenDeep;
+      return c.length == 2 && c.first == kCardOrange && c.last == kCardBlue;
     }
 
-    bool isSunBand(Widget w) {
-      if (w is! Container) return false;
-      final d = w.decoration;
-      if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
-      return (d.gradient! as LinearGradient).colors.first == kLogoSun;
-    }
-
-    testWidgets('Gensolar logo-green card, the exact address with its accuracy, and a clock that shows seconds', (t) async {
+    testWidgets('orange-to-blue card (the first design), the exact address with its accuracy, and a clock that shows seconds', (t) async {
       final (s, src, loc) = await home(t);
-      expect(find.byWidgetPredicate(isLogoGreen), findsOneWidget);
-      // the logo's second colour: a yellow band, and the live location sits on it
-      expect(find.byWidgetPredicate(isSunBand), findsOneWidget);
-      expect(find.descendant(of: find.byWidgetPredicate(isSunBand), matching: find.byKey(const ValueKey('location-row'))), findsOneWidget);
+      expect(find.byWidgetPredicate(isOrangeBlue), findsOneWidget);
+      expect(find.descendant(of: find.byWidgetPredicate(isOrangeBlue), matching: find.byKey(const ValueKey('location-row'))), findsOneWidget);
 
       // before the first reading the card says it is finding the place, not a stale city name
       expect(t.widget<Text>(find.byKey(const ValueKey('header-address'))).data, 'Finding your location…');
@@ -483,7 +474,7 @@ void main() {
       src.ctl.add(fx(17.4435, 78.3772, 12));
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
-      expect(find.byWidgetPredicate(isLogoGreen), findsNothing); // the deeper night version
+      expect(find.byWidgetPredicate(isOrangeBlue), findsNothing); // the deeper night version
       await _shot(t, 'header-dark');
       await t.pumpWidget(const SizedBox());
       loc.dispose();

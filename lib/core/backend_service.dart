@@ -183,9 +183,20 @@ const List<(String id, String label, String portalUrl)> kInverterBrands = [
   ('growatt', 'Growatt ShineServer', 'https://server.growatt.com'),
   ('sungrow', 'Sungrow iSolarCloud', 'https://www.isolarcloud.com'),
   ('goodwe', 'GoodWe SEMS Portal', 'https://www.semsportal.com'),
-  ('polygun', 'Polygun / Polycab Solar', 'https://minvertermonitoring.polycab.com'),
+  ('polygun', 'Polycab', 'https://minvertermonitoring.polycab.com'),
   ('pure', 'PURE / PuREPower Solar', 'https://pureenergy.co.in'),
   ('hitachi', 'Hitachi Solar (Hi-Rel)', 'https://www.hitachi-hirel.com'),
+];
+
+/// The makes the app lists when someone connects an inverter. The other adapters stay in the code (and a plant
+/// already saved with one of them keeps working), but they are hidden from the list.
+const Set<String> kOfferedInverterBrands = {'soliscloud', 'polygun'};
+
+/// Polycab's monitoring portals, tried in this order when someone signs in with their Polycab login. Both are
+/// SolisCloud-style web apps on Polycab's own hosts.
+const List<String> kPolycabPortals = [
+  'https://minvertermonitoring.polycab.com',
+  'https://pv.polycabmonitoring.com',
 ];
 
 /// Saved configuration for the 2-option Inverter Sync Hub.
@@ -1549,10 +1560,10 @@ class BackendService {
 
   static const String _ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-  static String? _solisWebPrefix;
-  static String? _solisWebKey;
-  static String _solisWebVersion = '5.3.121';
-  static int _solisWebFetchedAtMs = 0;
+  /// The SolisCloud web app's handshake (signing prefix, key, version) per portal host. Polycab's monitoring
+  /// portal is a SolisCloud-style web app on its own host, so each host keeps its own copy for 12 hours.
+  static const String _solisHost = 'https://www.soliscloud.com';
+  static final Map<String, ({String prefix, String webKey, String version, int at})> _solisWebCfgCache = {};
 
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncInverterDirect({
     required InverterConfig config,
@@ -1587,7 +1598,7 @@ class BackendService {
             ok: false,
             snapshot: null,
             error:
-                'Unsupported inverter brand "$brand". Select SolisCloud, Solarman, Growatt, Sungrow, GoodWe, Polygun/Polycab, PURE, or Hitachi.',
+                'Unsupported inverter brand "$brand". Select SolisCloud or Polycab.',
           );
       }
     } catch (e) {
@@ -1789,36 +1800,48 @@ class BackendService {
     return _syncSolisCloudWebDirect(config, password);
   }
 
-  static Future<({String prefix, String webKey, String version})> _getSolisWebConfig({
+  static Future<({String prefix, String webKey, String version, String host})> _getSolisWebConfig({
     bool forceRefresh = false,
+    String host = _solisHost,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!forceRefresh &&
-        _solisWebPrefix != null &&
-        _solisWebKey != null &&
-        (now - _solisWebFetchedAtMs) < 12 * 60 * 60 * 1000) {
-      return (prefix: _solisWebPrefix!, webKey: _solisWebKey!, version: _solisWebVersion);
+    final cached = _solisWebCfgCache[host];
+    if (!forceRefresh && cached != null && (now - cached.at) < 12 * 60 * 60 * 1000) {
+      return (prefix: cached.prefix, webKey: cached.webKey, version: cached.version, host: host);
     }
+    final portal = Uri.parse(host).host;
 
     final loginResp = await http
         .get(
-          Uri.parse('https://www.soliscloud.com/login'),
+          Uri.parse('$host/login'),
           headers: const {
             'User-Agent': _ua,
             'Accept': 'text/html,application/xhtml+xml,*/*',
           },
         )
         .timeout(const Duration(seconds: 15));
+    if (loginResp.statusCode >= 400) {
+      throw Exception('$portal did not open (HTTP ${loginResp.statusCode}).');
+    }
 
-    final jsMatch = RegExp(r'''https://ui-cdn\.soliscloud\.com[^"'<>]*?/index-[A-Za-z0-9_\-]+\.js''')
-        .firstMatch(loginResp.body);
-    if (jsMatch == null || jsMatch.group(0) == null) {
-      throw Exception('Could not load SolisCloud web portal bundle.');
+    // the web app's main script: on SolisCloud it sits on its CDN, on a white-label portal it is usually
+    // served by the portal itself (absolute or relative link)
+    var bundleUrl = RegExp(r'''https://ui-cdn\.soliscloud\.com[^"'<>]*?/index-[A-Za-z0-9_\-]+\.js''')
+        .firstMatch(loginResp.body)
+        ?.group(0);
+    bundleUrl ??= () {
+      final m = RegExp(r'''src=["']([^"'<>]*?/index-[A-Za-z0-9_\-]+\.js)["']''').firstMatch(loginResp.body);
+      return m == null ? null : Uri.parse('$host/login').resolve(m.group(1)!).toString();
+    }();
+    if (bundleUrl == null) {
+      throw Exception(host == _solisHost
+          ? 'Could not load SolisCloud web portal bundle.'
+          : '$portal is not a SolisCloud-style portal (its login page has no web app script).');
     }
 
     final bundleResp = await http
         .get(
-          Uri.parse(jsMatch.group(0)!),
+          Uri.parse(bundleUrl),
           headers: const {'User-Agent': _ua},
         )
         .timeout(const Duration(seconds: 18));
@@ -1826,7 +1849,9 @@ class BackendService {
 
     final prefixMatch = RegExp(r'"(WEB \d+:)"\+').firstMatch(bundleTxt);
     if (prefixMatch == null || prefixMatch.group(1) == null) {
-      throw Exception('Could not initialize SolisCloud web portal handshake.');
+      throw Exception(host == _solisHost
+          ? 'Could not initialize SolisCloud web portal handshake.'
+          : 'Could not initialize the $portal web portal handshake.');
     }
     final prefix = prefixMatch.group(1)!;
     final kyIdx = prefixMatch.start;
@@ -1851,22 +1876,21 @@ class BackendService {
       }
     }
     if (webKey.isEmpty) {
-      throw Exception('Invalid SolisCloud web portal handshake parameters.');
+      throw Exception(host == _solisHost
+          ? 'Invalid SolisCloud web portal handshake parameters.'
+          : 'Invalid $portal web portal handshake parameters.');
     }
 
     final verMatch = RegExp(r'Version:"([0-9.]+)"').firstMatch(bundleTxt);
     final version = verMatch?.group(1) ?? '5.3.121';
 
-    _solisWebPrefix = prefix;
-    _solisWebKey = webKey;
-    _solisWebVersion = version;
-    _solisWebFetchedAtMs = now;
-    return (prefix: prefix, webKey: webKey, version: version);
+    _solisWebCfgCache[host] = (prefix: prefix, webKey: webKey, version: version, at: now);
+    return (prefix: prefix, webKey: webKey, version: version, host: host);
   }
 
   static Future<({bool ok, int status, Map<String, dynamic>? json})> _solisWebPost({
     required Map<String, String> sessionState,
-    required ({String prefix, String webKey, String version}) webCfg,
+    required ({String prefix, String webKey, String version, String host}) webCfg,
     required String apiPath,
     required Map<String, dynamic> bodyObj,
   }) async {
@@ -1895,8 +1919,8 @@ class BackendService {
       'Device-Id': sessionState['deviceId'] ?? '',
       'Version': webCfg.version,
       'platform': 'Web',
-      'Origin': 'https://www.soliscloud.com',
-      'Referer': 'https://www.soliscloud.com/overview/plantStation',
+      'Origin': webCfg.host,
+      'Referer': '${webCfg.host}/overview/plantStation',
     };
     final cookie = sessionState['cookie'] ?? '';
     if (cookie.isNotEmpty) headers['Cookie'] = cookie;
@@ -1905,7 +1929,7 @@ class BackendService {
 
     final resp = await http
         .post(
-          Uri.parse('https://www.soliscloud.com/api$apiPath'),
+          Uri.parse('${webCfg.host}/api$apiPath'),
           headers: headers,
           body: bodyStr,
         )
@@ -1938,7 +1962,7 @@ class BackendService {
 
   static Future<({bool ok, int status, Map<String, dynamic>? json})> _safeSolisWebPost({
     required Map<String, String> sessionState,
-    required ({String prefix, String webKey, String version}) webCfg,
+    required ({String prefix, String webKey, String version, String host}) webCfg,
     required String apiPath,
     required Map<String, dynamic> bodyObj,
   }) async {
@@ -2074,21 +2098,26 @@ class BackendService {
     );
   }
 
+  /// Signs in to a SolisCloud-style web portal: SolisCloud itself, or a white-label portal such as Polycab's
+  /// (same web app, its own host), and reads every plant of the account.
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncSolisCloudWebDirect(
     InverterConfig config,
-    String password,
-  ) async {
+    String password, {
+    String host = _solisHost,
+    String portal = 'SolisCloud',
+  }) async {
     final user = config.username.trim();
     final pass = password.trim();
+    final portalHost = Uri.parse(host).host;
     if (user.isEmpty || pass.isEmpty) {
       return (
         ok: false,
         snapshot: null,
-        error: 'Enter your SolisCloud email/username and password.',
+        error: 'Enter your $portal email/username and password.',
       );
     }
 
-    var webCfg = await _getSolisWebConfig();
+    var webCfg = await _getSolisWebConfig(host: host);
     final nowUs = DateTime.now().microsecondsSinceEpoch;
     final sessionState = <String, String>{
       'deviceId': '${_md5Hex('$nowUs-solis-a')}${_md5Hex('${nowUs + 7}-solis-b')}',
@@ -2105,7 +2134,7 @@ class BackendService {
     );
 
     if (loginRes.status == 401 || loginRes.status == 403 || loginRes.json == null) {
-      webCfg = await _getSolisWebConfig(forceRefresh: true);
+      webCfg = await _getSolisWebConfig(forceRefresh: true, host: host);
       loginRes = await _solisWebPost(
         sessionState: sessionState,
         webCfg: webCfg,
@@ -2122,15 +2151,15 @@ class BackendService {
           ok: false,
           snapshot: null,
           error:
-              'SolisCloud requested an account verification code (${serverMsg.isEmpty ? '2-step verification' : serverMsg}). Sign in once on www.soliscloud.com to trust your account, or use API Integration.',
+              '$portal requested an account verification code (${serverMsg.isEmpty ? '2-step verification' : serverMsg}). Sign in once on $portalHost to trust your account.',
         );
       }
       return (
         ok: false,
         snapshot: null,
         error: serverMsg.isNotEmpty
-            ? 'SolisCloud login failed: $serverMsg'
-            : 'SolisCloud login failed (HTTP ${loginRes.status}). Check your www.soliscloud.com email and password.',
+            ? '$portal login failed: $serverMsg'
+            : '$portal login failed (HTTP ${loginRes.status}). Check your $portalHost email and password.',
       );
     }
 
@@ -2230,8 +2259,8 @@ class BackendService {
         ok: false,
         snapshot: null,
         error: apiErr.isNotEmpty
-            ? 'Signed in to www.soliscloud.com, but SolisCloud returned: $apiErr'
-            : 'Signed in to www.soliscloud.com, but no plant or inverter was found on this account.',
+            ? 'Signed in to $portalHost, but $portal returned: $apiErr'
+            : 'Signed in to $portalHost, but no plant or inverter was found on this account.',
       );
     }
 
@@ -3672,7 +3701,7 @@ class BackendService {
         if (polyApi.ok && polyApi.snapshot != null) {
           return (
             ok: true,
-            snapshot: _rebrandSnapshot(polyApi.snapshot!, 'polygun', 'Polygun / Polycab'),
+            snapshot: _rebrandSnapshot(polyApi.snapshot!, 'polygun', 'Polycab'),
             error: null,
           );
         }
@@ -3680,62 +3709,73 @@ class BackendService {
         if (solisApi.ok && solisApi.snapshot != null) {
           return (
             ok: true,
-            snapshot: _rebrandSnapshot(solisApi.snapshot!, 'polygun', 'Polygun / Polycab'),
+            snapshot: _rebrandSnapshot(solisApi.snapshot!, 'polygun', 'Polycab'),
             error: null,
           );
         }
         return (
           ok: false,
           snapshot: null,
-          error: polyApi.error ?? solisApi.error ?? 'Polygun / Polycab API sync failed.',
+          error: polyApi.error ?? solisApi.error ?? 'Polycab API sync failed.',
         );
       }
       final sm = await _syncSolarmanDirect(config, password, apiSecret);
       if (sm.ok && sm.snapshot != null) {
         return (
           ok: true,
-          snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polygun / Polycab'),
+          snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polycab'),
           error: null,
         );
       }
       return (
         ok: false,
         snapshot: null,
-        error: sm.error ?? 'Enter your Polygun / Polycab API Key & Secret or Custom HTTPS JSON Endpoint.',
+        error: sm.error ?? 'Enter your Polycab API Key & Secret or Custom HTTPS JSON Endpoint.',
       );
     }
 
-    // Website mode: try Solarman -> ShineMonitor/DessMonitor -> SolisCloud
-    final sm = await _syncSolarmanDirect(config, password, apiSecret);
-    if (sm.ok && sm.snapshot != null) {
-      return (
-        ok: true,
-        snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polygun / Polycab'),
-        error: null,
-      );
+    // Website mode. Polycab's own monitoring portals come first (they are SolisCloud-style web apps on Polycab's
+    // hosts), then the other cloud platforms inverter sticks are sold with. The reason each step failed is kept,
+    // so a failed login says what went wrong instead of one vague line.
+    final tried = <String>[];
+    Future<InverterSnapshot?> attempt(
+      String name,
+      Future<({bool ok, InverterSnapshot? snapshot, String? error})> Function() run,
+    ) async {
+      try {
+        final r = await run();
+        final snap = r.snapshot;
+        if (r.ok && snap != null) return snap.brand == 'polygun' ? snap : _rebrandSnapshot(snap, 'polygun', 'Polycab');
+        tried.add('$name: ${r.error ?? 'no answer'}');
+      } catch (e) {
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        tried.add(msg.startsWith(name) ? msg : '$name: $msg');
+      }
+      return null;
     }
-    final shine = await _syncShineMonitorDirect(
-      config,
-      password,
-      brandId: 'polygun',
-      brandLabel: 'Polygun / Polycab',
+
+    for (final host in kPolycabPortals) {
+      final snap = await attempt(
+        Uri.parse(host).host,
+        () => _syncSolisCloudWebDirect(config, password, host: host, portal: 'Polycab'),
+      );
+      if (snap != null) return (ok: true, snapshot: snap, error: null);
+    }
+    final sm = await attempt('Solarman', () => _syncSolarmanDirect(config, password, apiSecret));
+    if (sm != null) return (ok: true, snapshot: sm, error: null);
+    final shine = await attempt(
+      'ShineMonitor',
+      () => _syncShineMonitorDirect(config, password, brandId: 'polygun', brandLabel: 'Polycab'),
     );
-    if (shine.ok && shine.snapshot != null) return shine;
-
-    final solis = await _syncSolisCloudWebDirect(config, password);
-    if (solis.ok && solis.snapshot != null) {
-      return (
-        ok: true,
-        snapshot: _rebrandSnapshot(solis.snapshot!, 'polygun', 'Polygun / Polycab'),
-        error: null,
-      );
-    }
+    if (shine != null) return (ok: true, snapshot: shine, error: null);
+    final solis = await attempt('SolisCloud', () => _syncSolisCloudWebDirect(config, password));
+    if (solis != null) return (ok: true, snapshot: solis, error: null);
 
     return (
       ok: false,
       snapshot: null,
       error:
-          'Polygun / Polycab login failed. Verify your portal username/password (Polycab Solar / Solarman / ShineMonitor), or switch to API Integration with your KeyID & KeySecret or Custom JSON Endpoint.',
+          'Polycab login failed. Check the username and password you use on the Polycab monitoring portal.\n${tried.map((t) => '• $t').join('\n')}',
     );
   }
 
