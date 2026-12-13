@@ -4260,7 +4260,7 @@ class BackendService {
                   final encStr = encRaw is String
                       ? encRaw
                       : (encRaw is Map ? _pickStr(encRaw.cast<String, dynamic>(), ['data', 'password', 'pwd']) : '');
-                  final decPwd = encStr.isNotEmpty ? _polycabDecryptMemberPwd(encStr) : null;
+                  final decPwd = encStr.isNotEmpty ? polycabDecryptMemberPwd(encStr) : null;
                   if (decPwd != null && hasTimeLeft(1800)) {
                     final custLogin = await _polycabPost(
                       '/Inverterapi/UserLogin',
