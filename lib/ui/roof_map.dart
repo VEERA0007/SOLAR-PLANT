@@ -10,7 +10,12 @@ import '../core/roof.dart';
 import '../core/roof_osm.dart';
 import '../core/roof_solar.dart';
 import '../core/store.dart';
+import 'animated_solar_icons.dart';
+import 'engineering_layout_page.dart';
+import 'panel_specs_page.dart';
+import 'roof_ai_media_page.dart';
 import 'theme.dart';
+import 'widgets.dart' show plainField, validateNumText;
 
 /// What the roof map hands back to the Estimator.
 class RoofResult {
@@ -73,6 +78,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
   final roofH = TextEditingController(text: _assumedBuildingM.toStringAsFixed(1));
   final gap = TextEditingController(text: '25');
   final setback = TextEditingController(text: '500');
+  EngineeringLayoutConfig engConfig = const EngineeringLayoutConfig();
   int orient = 0;
   int dayIdx = 0;
   double hour = 12;
@@ -265,6 +271,11 @@ class _RoofMapPageState extends State<RoofMapPage> {
     proj = pr;
     roofLocal = [for (final p in points) pr.toLocal(p.latitude, p.longitude)];
     final backText = back.text.trim();
+    obstacles = _buildObstacles(pr, _roofHm);
+    final roofObsPolys = [
+      for (final o in extra)
+        if (o.onRoof) circlePolygon(pr.toLocal(o.at.latitude, o.at.longitude), o.radiusM),
+    ];
     final l = layoutSouthFacing(
       roofLocal,
       longMm: widget.panel.lengthMm,
@@ -273,11 +284,16 @@ class _RoofMapPageState extends State<RoofMapPage> {
       frontFt: _n(front, 6),
       backFt: backText.isEmpty ? null : double.tryParse(backText),
       orientation: orient,
-      gapMm: _n(gap, 25),
-      setbackMm: _n(setback, 500),
+      gapMm: _n(gap, engConfig.panelGapMm),
+      setbackMm: _n(setback, engConfig.setbackMm),
+      interRowGapMm: engConfig.interRowGapMm,
+      fabricationClearanceMm: engConfig.fabricationClearanceMm,
+      walkwayWidthMm: engConfig.walkwayWidthMm,
+      walkwayEveryNRows: engConfig.walkwayEveryNRows,
+      obstacleClearanceMm: engConfig.obstacleClearanceMm,
+      roofObstaclePolys: roofObsPolys,
     );
     layout = l;
-    obstacles = _buildObstacles(pr, _roofHm);
     report = designHoursReport(l.cells, _roofHm, _lat, kDesignDays[dayIdx], obstacles);
     _reshade();
   }
@@ -381,22 +397,30 @@ class _RoofMapPageState extends State<RoofMapPage> {
   }
 
   Future<double?> _askNumber(String title, double initial) async {
-    final c = TextEditingController(text: initial.toStringAsFixed(1));
+    final c = TextEditingController(text: initial > 0 ? initial.toStringAsFixed(1) : '');
     final v = await showDialog<double>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(controller: c, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              final n = double.tryParse(c.text.trim());
-              Navigator.pop(ctx, (n != null && n > 0) ? n : null);
-            },
-            child: const Text('OK'),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final err = validateNumText(c.text, min: 0.5, max: 150, allowZero: false, required: true);
+          return AlertDialog(
+            title: Text(title),
+            content: TextField(
+              controller: c,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setD(() {}),
+              decoration: plainField(error: err).copyWith(hintText: 'Enter height in metres'),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: err != null ? null : () => Navigator.pop(ctx, double.parse(c.text.trim())),
+                child: const Text('OK'),
+              ),
+            ],
+          );
+        },
       ),
     );
     c.dispose();
@@ -423,35 +447,55 @@ class _RoofMapPageState extends State<RoofMapPage> {
         return;
       }
     }
-    final height = TextEditingController(text: '1.5');
-    final radius = TextEditingController(text: '0.6');
+    final height = TextEditingController();
+    final radius = TextEditingController();
     var label = 'Water tank';
     final onRoof = closed && roofLocal.length >= 3 && proj != null && pointInPolygon(proj!.toLocal(p.latitude, p.longitude), roofLocal);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text(onRoof ? 'Obstacle on the roof' : 'Obstacle on the ground'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(spacing: 6, children: [
-              for (final l in const ['Water tank', 'Tree', 'Pole / mast', 'Wall', 'Other'])
-                ChoiceChip(
-                  label: Text(l),
-                  selected: label == l,
-                  onSelected: (_) => setD(() {
-                    label = l;
-                    height.text = switch (l) { 'Tree' => '6', 'Pole / mast' => '6', 'Wall' => '2', _ => '1.5' };
-                    radius.text = switch (l) { 'Tree' => '2', 'Pole / mast' => '0.2', 'Wall' => '1', _ => '0.6' };
-                  }),
-                ),
+        builder: (ctx, setD) {
+          final hErr = validateNumText(height.text, min: 0.2, max: 80, allowZero: false, required: true);
+          final rErr = validateNumText(radius.text, min: 0.1, max: 30, allowZero: false, required: true);
+          return AlertDialog(
+            title: Text(onRoof ? 'Obstacle on the roof' : 'Obstacle on the ground'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 6, children: [
+                for (final l in const ['Water tank', 'Tree', 'Pole / mast', 'Wall', 'Other'])
+                  ChoiceChip(
+                    label: Text(l),
+                    selected: label == l,
+                    onSelected: (_) => setD(() {
+                      label = l;
+                      height.text = switch (l) { 'Tree' => '6', 'Pole / mast' => '6', 'Wall' => '2', _ => '1.5' };
+                      radius.text = switch (l) { 'Tree' => '2', 'Pole / mast' => '0.2', 'Wall' => '1', _ => '0.6' };
+                    }),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              TextField(
+                controller: height,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setD(() {}),
+                decoration: plainField(error: hErr).copyWith(labelText: onRoof ? 'Height above roof (m)' : 'Height above ground (m)', hintText: 'e.g. 1.5'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: radius,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setD(() {}),
+                decoration: plainField(error: rErr).copyWith(labelText: 'Half width (m)', hintText: 'e.g. 0.6'),
+              ),
             ]),
-            const SizedBox(height: 10),
-            TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: onRoof ? 'Height above the roof (m)' : 'Height above the ground (m)', isDense: true)),
-            const SizedBox(height: 10),
-            TextField(controller: radius, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Half width (m)', isDense: true)),
-          ]),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add'))],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: (hErr != null || rErr != null) ? null : () => Navigator.pop(ctx, true),
+                child: const Text('Add'),
+              ),
+            ],
+          );
+        },
       ),
     );
     final h = double.tryParse(height.text.trim());
@@ -465,8 +509,53 @@ class _RoofMapPageState extends State<RoofMapPage> {
     });
   }
 
-  // ------------------------------------------------------------------ export
+  Future<void> _openEngineeringSettings() async {
+    final res = await Navigator.of(context).push<EngineeringLayoutConfig>(
+      MaterialPageRoute(
+        builder: (_) => EngineeringLayoutSettingsPage(
+          initial: engConfig.copyWith(
+            panelGapMm: _n(gap, engConfig.panelGapMm),
+            setbackMm: _n(setback, engConfig.setbackMm),
+          ),
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      engConfig = res;
+      gap.text = res.panelGapMm.round().toString();
+      setback.text = res.setbackMm.round().toString();
+      _recompute();
+    });
+  }
 
+  Future<void> _openAiSurvey() async {
+    final area = closed && roofLocal.length >= 3 ? polygonArea(roofLocal) : 0.0;
+    final res = await Navigator.of(context).push<RoofAiSurveyResult>(
+      MaterialPageRoute(builder: (_) => RoofAiMediaPage(state: widget.state, roofAreaM2: area)),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      front.text = res.recommendedSouthLegFt.toStringAsFixed(1);
+      back.text = res.recommendedNorthLegFt.toStringAsFixed(1);
+      final center = points.isNotEmpty
+          ? LatLng(
+              points.fold<double>(0, (a, p) => a + p.latitude) / points.length,
+              points.fold<double>(0, (a, p) => a + p.longitude) / points.length,
+            )
+          : LatLng(widget.state.site.lat, widget.state.site.lon);
+      for (var i = 0; i < res.obstacles.length; i++) {
+        final o = res.obstacles[i];
+        final dLat = o.direction.toLowerCase().contains('north') ? 0.000025 : (o.direction.toLowerCase().contains('south') ? -0.000025 : 0.000012 * (i + 1));
+        final dLon = o.direction.toLowerCase().contains('east') ? 0.000025 : (o.direction.toLowerCase().contains('west') ? -0.000025 : 0.000012 * (i + 1));
+        extra.add(_UserObstacle(LatLng(center.latitude + dLat, center.longitude + dLon), o.label, o.heightM, o.radiusM, true));
+      }
+      _recompute();
+    });
+    toast(context, 'Applied roof survey: ${res.recommendedSouthLegFt.toStringAsFixed(1)}×${res.recommendedNorthLegFt.toStringAsFixed(1)} ft & ${res.obstacles.length} obstacle(s).');
+  }
+
+  // ------------------------------------------------------------------ export
   Future<void> _export(SouthLayout l) async {
     final dxf = southDxf(roofLocal, l, obstacles);
     await Share.shareXFiles([XFile.fromData(utf8.encode(dxf), mimeType: 'application/dxf', name: 'roof_layout.dxf')], fileNameOverrides: ['roof_layout.dxf']);
@@ -504,6 +593,16 @@ class _RoofMapPageState extends State<RoofMapPage> {
         title: const Text('Rooftop layout', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
         actions: [
           IconButton(
+            tooltip: 'Roof Photo Survey',
+            onPressed: _openAiSurvey,
+            icon: Icon(Icons.auto_awesome, color: C.purple),
+          ),
+          IconButton(
+            tooltip: '6-Parameter Engineering Layout',
+            onPressed: _openEngineeringSettings,
+            icon: Icon(Icons.tune, color: C.sky),
+          ),
+          IconButton(
             tooltip: 'My location',
             onPressed: () {
               if (me != null) {
@@ -513,7 +612,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 _startGps();
               }
             },
-            icon: const Icon(Icons.my_location),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapGps, dark: C.dark, active: me != null, size: 28),
           ),
           IconButton(
             tooltip: 'Undo',
@@ -530,7 +629,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                       }
                       _recompute();
                     }),
-            icon: const Icon(Icons.undo),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapUndo, dark: C.dark, active: points.isNotEmpty, size: 28),
           ),
           IconButton(
             tooltip: 'Clear',
@@ -543,7 +642,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                       extra.clear();
                       _recompute();
                     }),
-            icon: const Icon(Icons.delete_outline),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapClear, dark: C.dark, active: points.isNotEmpty || extra.isNotEmpty, size: 28),
           ),
         ],
       ),
@@ -673,14 +772,19 @@ class _RoofMapPageState extends State<RoofMapPage> {
         const SizedBox(width: 10),
       ]);
 
-  Widget _field(TextEditingController c, String label, {String? hint}) => Expanded(
+  Widget _field(TextEditingController c, String label, {String? hint, double? min, double? max, bool allowZero = true}) => Expanded(
         child: Padding(
           padding: const EdgeInsets.only(right: 8),
           child: TextField(
             controller: c,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(_recompute),
-            decoration: InputDecoration(labelText: label, hintText: hint, isDense: true),
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: hint,
+              errorText: validateNumText(c.text, min: min, max: max, allowZero: allowZero),
+              isDense: true,
+            ),
           ),
         ),
       );
@@ -696,29 +800,57 @@ class _RoofMapPageState extends State<RoofMapPage> {
         top: false,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<_Mode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: _Mode.pick, icon: Icon(Icons.apartment, size: 18), label: Text('Pick')),
-                  ButtonSegment(value: _Mode.trace, icon: Icon(Icons.timeline, size: 18), label: Text('Trace')),
-                  ButtonSegment(value: _Mode.obstacle, icon: Icon(Icons.park_outlined, size: 18), label: Text('Obstacle')),
-                ],
-                selected: {mode},
-                onSelectionChanged: (v) => setState(() {
-                  mode = v.first;
-                  sceneMsg = '';
-                  if (mode == _Mode.trace && closed) {
-                    // start a fresh hand-traced outline
-                    points = [];
-                    closed = false;
-                    target = null;
-                    _recompute();
-                  }
-                }),
-              ),
-            ),
+            Row(children: [
+              for (final item in const [
+                (_Mode.pick, SolarIconKind.mapPick, 'Pick Roof'),
+                (_Mode.trace, SolarIconKind.mapTrace, 'Trace'),
+                (_Mode.obstacle, SolarIconKind.mapObstacle, 'Obstacle'),
+              ]) ...[
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      mode = item.$1;
+                      sceneMsg = '';
+                      if (mode == _Mode.trace && closed) {
+                        points = [];
+                        closed = false;
+                        target = null;
+                        _recompute();
+                      }
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: mode == item.$1 ? C.orange.withValues(alpha: C.dark ? .22 : .14) : C.card2,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: mode == item.$1 ? C.orange : C.line,
+                          width: mode == item.$1 ? 1.6 : 1.0,
+                        ),
+                      ),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        AnimatedSolarIcon(kind: item.$2, dark: C.dark, active: mode == item.$1, size: 26),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            item.$3,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: mode == item.$1 ? FontWeight.w800 : FontWeight.w600,
+                              fontSize: 12.5,
+                              color: mode == item.$1 ? C.orange : C.text,
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+                if (item.$1 != _Mode.obstacle) const SizedBox(width: 8),
+              ],
+            ]),
             const SizedBox(height: 8),
             if (!closed)
               FilledButton(
@@ -787,14 +919,30 @@ class _RoofMapPageState extends State<RoofMapPage> {
                       : 'Shade check 9:00 to 15:00 on ${kDesignDays[dayIdx].label}: ${rep.shadedSomeHour} of ${rep.total} panels get shade at some hour, ${rep.clearAllDay} stay clear.',
                   style: TextStyle(color: rep.shadedSomeHour == 0 ? C.green : C.amber, fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: () => setState(() => settings = !settings), child: Text(settings ? 'Hide structure settings' : 'Structure & spacing', style: const TextStyle(fontWeight: FontWeight.w800))),
-              ),
+              Wrap(spacing: 8, children: [
+                TextButton(onPressed: () => setState(() => settings = !settings), child: Text(settings ? 'Hide structure settings' : 'Structure & spacing', style: const TextStyle(fontWeight: FontWeight.w800))),
+                TextButton.icon(
+                  onPressed: _openEngineeringSettings,
+                  icon: const Icon(Icons.tune, size: 16),
+                  label: const Text('Engineering Clearances', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                TextButton.icon(
+                  onPressed: _openAiSurvey,
+                  icon: Icon(Icons.auto_awesome, size: 16, color: C.purple),
+                  label: Text('Roof Photo Survey', style: TextStyle(fontWeight: FontWeight.w800, color: C.purple)),
+                ),
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push<PanelMatrixResult>(
+                    MaterialPageRoute(builder: (_) => PanelSpecsPage(initialWp: widget.panel.wp, initialAreaM2: area > 0 ? area : null)),
+                  ),
+                  icon: Icon(Icons.grid_view_outlined, size: 16, color: C.sky),
+                  label: Text('Panel Matrix', style: TextStyle(fontWeight: FontWeight.w800, color: C.sky)),
+                ),
+              ]),
               if (settings) ...[
-                Row(children: [_field(front, 'South leg (ft)'), _field(back, 'North leg (ft)', hint: 'auto'), _field(roofH, 'Roof height (m)')]),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [_field(front, 'South leg (ft)', min: 1, max: 20, allowZero: false), _field(back, 'North leg (ft)', hint: 'auto', min: 1, max: 25, allowZero: false), _field(roofH, 'Roof height (m)', min: 0, max: 100, allowZero: true)]),
                 const SizedBox(height: 8),
-                Row(children: [_field(gap, 'Panel gap (mm)'), _field(setback, 'Setback (mm)')]),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [_field(gap, 'Panel gap (mm)', min: 0, max: 500, allowZero: true), _field(setback, 'Setback (mm)', min: 0, max: 1500, allowZero: true)]),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, children: [
                   for (final o in const [(0, 'Auto'), (1, 'Portrait'), (2, 'Landscape')])
@@ -822,7 +970,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 const SizedBox(height: 6),
               ],
               Row(children: [
-                Expanded(child: OutlinedButton.icon(onPressed: count == 0 ? null : () => _export(l), icon: const Icon(Icons.download, size: 18), label: const Text('Export DXF', style: TextStyle(fontWeight: FontWeight.w800)), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)))),
+                Expanded(child: OutlinedButton.icon(onPressed: count == 0 ? null : () => _export(l), icon: AnimatedSolarIcon(kind: SolarIconKind.mapExport, dark: C.dark, active: count > 0, size: 22), label: const Text('Export DXF', style: TextStyle(fontWeight: FontWeight.w800)), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)))),
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 2,

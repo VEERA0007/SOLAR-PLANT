@@ -10,6 +10,7 @@ import '../core/service_data.dart';
 import '../core/store.dart';
 import '../core/tariff.dart';
 import '../core/quotation.dart';
+import 'panel_specs_page.dart';
 import 'quotation_sheet.dart';
 import 'roof_map.dart';
 import 'theme.dart';
@@ -509,6 +510,23 @@ class _EstimatorPageState extends State<EstimatorPage> {
     setState(() {
       roofTrace = r;
       roof.text = r.areaM2.round().toString();
+    });
+  }
+
+  Future<void> _openPanelSpecs() async {
+    final res = await Navigator.of(context).push<PanelMatrixResult>(
+      MaterialPageRoute(
+        builder: (_) => PanelSpecsPage(
+          initialWp: _panel.wp,
+          initialAreaM2: double.tryParse(roof.text.trim()),
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      if (res.areaM2 > 0) roof.text = res.areaM2.toStringAsFixed(1);
+      final idx = panelsFor(dcr).indexWhere((p) => p.wp == res.panelWp);
+      if (idx >= 0) panelIdx = idx;
     });
   }
 
@@ -1657,6 +1675,25 @@ class _EstimatorPageState extends State<EstimatorPage> {
                   Icon(Icons.location_on_outlined, color: C.orange, size: 18),
                   const SizedBox(width: 4),
                   const Text('Map', style: TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w800, fontSize: 12.5)),
+                ]),
+              ),
+            ),
+            const SizedBox(width: 6),
+            GestureDetector(
+              key: const Key('panel-matrix-button'),
+              onTap: _openPanelSpecs,
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: C.sky.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: C.sky.withValues(alpha: .65), width: 1.5),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.grid_view_outlined, color: C.sky, size: 17),
+                  const SizedBox(width: 4),
+                  Text('Matrix', style: TextStyle(color: C.sky, fontWeight: FontWeight.w800, fontSize: 12.5)),
                 ]),
               ),
             ),
