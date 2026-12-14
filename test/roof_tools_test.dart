@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,6 +78,26 @@ Future<void> _open<T>(WidgetTester t, Widget page, void Function(T? r) got) asyn
 
 String _text(WidgetTester t, String label) => t.widget<TextField>(find.widgetWithText(TextField, label)).controller!.text;
 
+Future<void> _loadFonts() async {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) return;
+  final dir = Directory('$root/bin/cache/artifacts/material_fonts');
+  if (!dir.existsSync()) return;
+  final byFamily = <String, List<File>>{};
+  for (final f in dir.listSync().whereType<File>()) {
+    final n = f.uri.pathSegments.last;
+    if (!n.endsWith('.ttf') && !n.endsWith('.otf')) continue;
+    byFamily.putIfAbsent(n.split('-').first, () => []).add(f);
+  }
+  for (final e in byFamily.entries) {
+    final loader = FontLoader(e.key);
+    for (final f in e.value) {
+      loader.addFont(Future.value(ByteData.view(Uint8List.fromList(f.readAsBytesSync()).buffer)));
+    }
+    await loader.load();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -83,6 +106,7 @@ void main() {
     SunScene.animate = false;
     PackageInfo.setMockInitialValues(
         appName: 'Solar Planner', packageName: 'com.gensolar.solar_plant', version: '0.0.7', buildNumber: '1', buildSignature: '');
+    await _loadFonts();
     await SunScenePainter.preload();
   });
   setUp(() => AnimatedSolarIcon.animate = false);

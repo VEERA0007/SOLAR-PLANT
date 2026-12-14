@@ -183,12 +183,15 @@ class _EngineeringLayoutSettingsPageState extends State<EngineeringLayoutSetting
                   iconColor: C.blue,
                   title: 'Row Pitch & Service Walkways',
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Auto shadow-free inter-row pitch', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                      subtitle: Text('Uses Dec 21 9:00–15:00 solar geometry for site latitude', style: TextStyle(color: C.mute, fontSize: 12)),
-                      value: autoInterRow,
-                      onChanged: (v) => setState(() => autoInterRow = v),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Auto shadow-free inter-row pitch', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                          subtitle: Text('Uses Dec 21 9:00–15:00 solar geometry for site latitude', style: TextStyle(color: C.mute, fontSize: 12)),
+                          value: autoInterRow,
+                          onChanged: (v) => setState(() => autoInterRow = v),
+                        ),
                     ),
                     if (!autoInterRow) _numField('4. Manual Inter-Row Gap', 'e.g. 850', interRow, _interRowErr),
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

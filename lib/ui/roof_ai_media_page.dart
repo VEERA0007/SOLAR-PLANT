@@ -193,6 +193,7 @@ class _RoofAiMediaPageState extends State<RoofAiMediaPage> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     DropdownButtonFormField<String>(
                       initialValue: _roofStructure,
+                      isExpanded: true,
                       decoration: plainField().copyWith(labelText: 'Roof Construction Type'),
                       items: const [
                         DropdownMenuItem(value: 'RCC Flat Roof', child: Text('RCC Flat Roof')),
