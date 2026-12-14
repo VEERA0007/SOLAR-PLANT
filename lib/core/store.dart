@@ -769,6 +769,46 @@ class AppState extends ChangeNotifier {
     saveInverter();
   }
 
+  /// A customer whose login holds several plants: makes the chosen plant the connected one and reads it.
+  Future<bool> switchCustomerStation(StationRef st) async {
+    if (refreshing) return false;
+    final prevStations = inverterSnap?.stations ?? const <StationRef>[];
+    inverterCfg = InverterConfig(
+      authMode: inverterCfg.authMode,
+      brand: inverterCfg.brand,
+      username: inverterCfg.username,
+      apiKey: inverterCfg.apiKey,
+      stationId: st.id,
+      customEndpoint: inverterCfg.customEndpoint,
+    );
+    saveInverter();
+    refreshing = true;
+    notifyListeners();
+    try {
+      final pw = await CredStore.read('pw_customer');
+      final sec = await CredStore.read('sec_customer');
+      final res = await BackendService.syncInverter(rawBaseUrl: prefs.backendUrl, config: inverterCfg, password: pw, apiSecret: sec);
+      customerCheckedMs = DateTime.now().millisecondsSinceEpoch;
+      final got = res.snapshot;
+      if (res.ok && got != null) {
+        // the plant list and name stay if this read did not bring them
+        final j = got.toJson();
+        if (got.stations.isEmpty && prevStations.isNotEmpty) j['stations'] = prevStations.map((e) => e.toJson()).toList();
+        if (got.plantName.isEmpty) j['plantName'] = st.name;
+        customerSyncError = '';
+        applyCustomerSnapshot(InverterSnapshot.fromJson(j));
+        return true;
+      }
+      customerSyncError = res.error ?? 'Could not read ${st.name.isEmpty ? 'this plant' : st.name}.';
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      refreshing = false;
+      notifyListeners();
+    }
+  }
+
   // ----- employee fleet -----
   void saveFleet() {
     _save('fleet', fleet.map((e) => e.toJson()).toList());

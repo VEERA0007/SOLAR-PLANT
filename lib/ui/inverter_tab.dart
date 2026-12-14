@@ -3,6 +3,7 @@ import '../core/calc.dart';
 import '../core/fleet.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
+import 'inverter_health_bar.dart';
 import 'inverter_sync_sheet.dart';
 import 'om_alerts.dart';
 import 'theme.dart';
@@ -188,6 +189,7 @@ class _PlantDetail extends StatelessWidget {
           ),
         ]),
       ),
+      LoggerConnectionHealthBadge(plant: plant),
       if (plant.error.isNotEmpty)
         Container(
           margin: const EdgeInsets.only(bottom: 12),

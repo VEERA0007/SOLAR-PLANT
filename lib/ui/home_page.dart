@@ -5,7 +5,9 @@ import '../core/calc.dart';
 import '../core/i18n.dart';
 import '../core/store.dart';
 import '../core/sun.dart';
+import 'energy_detail_pages.dart';
 import 'inverter_sync_sheet.dart';
+import 'weather_compass_pages.dart';
 import 'om_alerts.dart';
 import 'location_sheet.dart';
 import 'profile_dialog.dart';
@@ -67,67 +69,8 @@ class _HomePageState extends State<HomePage> {
     return _info!;
   }
 
-  void _showMetricDetail({
-    required BuildContext context,
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String headline,
-    required List<(String label, String value)> rows,
-    String? actionLabel,
-    VoidCallback? onAction,
-  }) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: C.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(14)),
-                child: Icon(icon, color: color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text(headline, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14)),
-                ]),
-              ),
-              IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-            ]),
-            Divider(color: C.line, height: 22),
-            for (final r in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(children: [
-                  Expanded(child: Text(r.$1, style: TextStyle(color: C.mute, fontWeight: FontWeight.w600))),
-                  Text(r.$2, style: const TextStyle(fontWeight: FontWeight.w800)),
-                ]),
-              ),
-            if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    onAction();
-                  },
-                  style: FilledButton.styleFrom(backgroundColor: C.orange, minimumSize: const Size.fromHeight(48)),
-                  child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ]),
-        ),
-      ),
-    );
+  void _pushPage(BuildContext context, Widget page) {
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => page));
   }
 
   @override
@@ -219,6 +162,8 @@ class _HomePageState extends State<HomePage> {
                 ]),
               ),
             ),
+            const SizedBox(width: 6),
+            _RoundBtn(Icons.explore_outlined, () => _pushPage(context, SolarCompassPage(state: s)), color: C.orange),
             const SizedBox(width: 6),
             _RoundBtn(night ? Icons.wb_sunny_outlined : Icons.nightlight_outlined, () => s.setDark(!night),
                 color: night ? C.sun : C.blue),
@@ -358,6 +303,56 @@ class _HomePageState extends State<HomePage> {
             ),
           ]),
         ),
+        if (snap != null && snap.stations.length > 1) ...[
+          const SizedBox(height: 8),
+          Panel(
+            key: const Key('connected-plants'),
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.solar_power_rounded, size: 16, color: C.orange),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Connected Plants (${snap.stations.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                Text('Tap to switch', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ]),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final st in snap.stations)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: InkWell(
+                        key: Key('plant-chip-${st.id}'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: s.refreshing ? null : () => s.switchCustomerStation(st),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: (s.inverterCfg.stationId == st.id || snap.plantName == st.name) ? C.orange.withValues(alpha: .16) : C.card2,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: (s.inverterCfg.stationId == st.id || snap.plantName == st.name) ? C.orange : C.line),
+                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Text(st.name.isEmpty ? 'Plant ${st.id}' : st.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                            Text(
+                              [
+                                if (st.liveKw != null) '${st.liveKw!.toStringAsFixed(2)} kW',
+                                if (st.todayKwh != null) '${st.todayKwh!.toStringAsFixed(1)} kWh',
+                                if (st.kwp != null && st.kwp! > 0) '${st.kwp!.toStringAsFixed(1)} kWp',
+                              ].join(' · ').ifEmpty('ID ${st.id}'),
+                              style: TextStyle(color: C.mute, fontSize: 11),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 12),
 
         // ---------- sun card: animated scene fills the card ----------
@@ -459,7 +454,11 @@ class _HomePageState extends State<HomePage> {
         LayoutBuilder(builder: (context, box) {
           final heading = Text(t('energy_balance'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, height: 1.25));
           final hint = Text(t('tap_metric'), style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.3));
-          final chip = Container(
+          final chip = InkWell(
+            key: const Key('weather-chip'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _pushPage(context, WeatherDetailPage(state: s)),
+            child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(color: C.chip, borderRadius: BorderRadius.circular(16)),
             child: FittedBox(
@@ -477,6 +476,7 @@ class _HomePageState extends State<HomePage> {
                   Text('PSH', style: TextStyle(fontFamilyFallback: kMono, color: C.amber, fontSize: 10.5)),
                 ]),
               ]),
+            ),
             ),
           );
           if (box.maxWidth >= 520) {
@@ -509,19 +509,9 @@ class _HomePageState extends State<HomePage> {
             unit: connected ? 'kWh' : '', unitColor: C.amber,
             foot1: connected ? '${live.toStringAsFixed(2)} kW ${t('live_word')}' : 'Connect your inverter', foot2: connected ? '${(irr?.ghi ?? 0).round()} W/m²' : '',
             desc: connected ? '${t('desc_yield')} ${fmtTrim(kwp)} ${t('desc_plant')}' : t('desc_yield'),
-            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _showMetricDetail(
-              context: context,
-              icon: Icons.wb_sunny_outlined,
-              color: C.amber,
-              title: t('potential_gain'),
-              headline: '${potential.toStringAsFixed(1)} kWh forecast today',
-              rows: [
-                ('Plant size (from inverter)', '${fmtTrim(kwp)} kWp'),
-                ('Generated so far today', '${soFar.toStringAsFixed(2)} kWh'),
-                ('Live AC power', '${live.toStringAsFixed(2)} kW (Inverter)'),
-                ('Current GHI / DNI', '${(irr?.ghi ?? 0).round()} / ${(irr?.dni ?? 0).round()} W/m²'),
-                ('Performance Ratio (PR)', '${(s.pr * 100).toStringAsFixed(1)}%'),
-              ],
+            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _pushPage(
+              context,
+              PotentialGainPage(state: s, kwp: kwp, potentialKwh: potential, soFarKwh: soFar, liveKw: live),
             ),
           ),
           _Metric(
@@ -529,20 +519,9 @@ class _HomePageState extends State<HomePage> {
             name: t('actual_usage'), value: connected ? load.toStringAsFixed(1) : na, unit: connected ? 'kWh' : '', unitColor: C.sky,
             foot1: connected ? '${act.kw.toStringAsFixed(2)} kW ${t('active_word')}' : 'Connect your inverter', foot2: connected ? '${s.appliances.length} ${t('appliances_word')}' : '',
             desc: t('desc_load'),
-            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _showMetricDetail(
-              context: context,
-              icon: Icons.monitor_heart_outlined,
-              color: C.sky,
-              title: t('actual_usage'),
-              headline: '${load.toStringAsFixed(1)} kWh / day estimated load',
-              rows: [
-                ('Active appliances right now', '${act.n} (${act.kw.toStringAsFixed(2)} kW)'),
-                ('Total appliances listed', '${s.appliances.length}'),
-                ('Estimated monthly usage', '${(load * 30).round()} kWh / month'),
-                ('Current DISCOM slab', s.slabText.isEmpty ? 'Standard' : s.slabText),
-              ],
-              actionLabel: 'Open Appliance Analysis',
-              onAction: () => s.setTab(2),
+            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _pushPage(
+              context,
+              ActualUsagePage(state: s, loadKwh: load, activeKw: act.kw, activeCount: act.n),
             ),
           ),
         ),
@@ -554,18 +533,9 @@ class _HomePageState extends State<HomePage> {
             value: !connected ? na : '${net >= 0 ? '+' : '-'}${net.abs().toStringAsFixed(1)}', unit: connected ? 'kWh' : '', unitColor: C.amber,
             foot1: connected ? '${t('offset_word')}: $offset%' : 'Connect your inverter', foot2: connected ? (net >= 0 ? t('self_sufficient') : t('grid_reliance')) : '', foot2Color: C.amber,
             desc: !connected ? t('desc_deficit') : (net >= 0 ? t('desc_surplus') : t('desc_deficit')),
-            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _showMetricDetail(
-              context: context,
-              icon: Icons.compare_arrows,
-              color: C.orange,
-              title: net >= 0 ? t('grid_surplus') : t('grid_deficit'),
-              headline: '${net >= 0 ? '+' : '-'}${net.abs().toStringAsFixed(1)} kWh daily net balance',
-              rows: [
-                ('Solar generation (today)', '${gen.toStringAsFixed(1)} kWh'),
-                ('Home/site consumption', '${load.toStringAsFixed(1)} kWh'),
-                ('Self-consumed solar', '${used.toStringAsFixed(1)} kWh ($offset% offset)'),
-                ('Export feed-in rate', s.exportRate == null ? 'Net metering banking' : '₹${s.exportRate!.toStringAsFixed(2)} / kWh'),
-              ],
+            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _pushPage(
+              context,
+              NetEnergyBalancePage(state: s, genKwh: gen, loadKwh: load, selfUsedKwh: used, offsetPct: offset),
             ),
           ),
           _Metric(
@@ -573,18 +543,9 @@ class _HomePageState extends State<HomePage> {
             name: t('financial_value'), value: connected ? '₹${groupIndian(used * s.unitPrice)}' : na, unit: connected ? t('saved_word') : '', unitColor: C.green,
             foot1: connected ? '${fmt1(gen * kCo2PerKwh)} kg CO₂' : 'Connect your inverter', foot2: connected ? t('clean_offset') : '', foot2Color: C.green,
             desc: '@ ₹${fmtTrim(s.unitPrice)}/kWh ${t('tariff_word')}',
-            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _showMetricDetail(
-              context: context,
-              icon: Icons.auto_awesome,
-              color: C.green,
-              title: t('financial_value'),
-              headline: '₹${groupIndian(used * s.unitPrice)} saved today',
-              rows: [
-                ('Marginal tariff rate', '₹${fmtTrim(s.unitPrice)} / kWh (${s.discom.name})'),
-                ('Estimated monthly savings', '₹${groupIndian(used * s.unitPrice * 30)}'),
-                ('Estimated annual savings', '₹${groupIndian(used * s.unitPrice * 365)}'),
-                ('CO₂ avoided today', '${fmt1(gen * kCo2PerKwh)} kg'),
-              ],
+            onTap: !connected ? () => showInverterSyncDialog(context, s) : () => _pushPage(
+              context,
+              FinancialValuePage(state: s, genKwh: gen, usedKwh: used),
             ),
           ),
         ),
@@ -764,4 +725,8 @@ class _Metric extends StatelessWidget {
       ]),
     );
   }
+}
+
+extension _OrIfEmpty on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }
