@@ -356,7 +356,8 @@ void main() {
 
     // block the first person (Anita): her other fields stay
     await t.tap(find.byType(PopupMenuButton<String>).first);
-    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(); // the menu starts to open on this frame...
+    await t.pump(const Duration(milliseconds: 400)); // ...and is fully open after this one
     await t.tap(find.text('Block sign-in'));
     await _loaded(t);
     expect(fake.users['9000000001']!['active'], isFalse);
@@ -366,6 +367,7 @@ void main() {
     final ravi = find.widgetWithText(Panel, 'Ravi Kumar');
     expect(ravi, findsOneWidget);
     await t.tap(find.descendant(of: ravi, matching: find.byType(PopupMenuButton<String>)));
+    await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Delete'));
     await t.pump(const Duration(milliseconds: 400));
@@ -410,6 +412,8 @@ void main() {
     fake.expireSession = true;
     await t.tap(find.byTooltip('Refresh'));
     await _loaded(t, 4);
+    await t.pump(); // the page starts to close on this frame...
+    await t.pump(const Duration(seconds: 1)); // ...and has gone after this one
     expect(find.text('Admin Portal'), findsNothing);
     expect(find.text('SOLAR PLANT'), findsOneWidget);
   });
