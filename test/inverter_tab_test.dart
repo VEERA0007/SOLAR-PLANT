@@ -106,7 +106,7 @@ void main() {
     expect(find.text('Inverters'), findsOneWidget);
     expect(find.text('5 plants · 2 online · 1 standby · 2 attention'), findsOneWidget);
     expect(find.text('All Grid'), findsOneWidget);
-    expect(find.text('Compare'), findsOneWidget);
+    expect(find.text('Compare'), findsNWidgets(6)); // the view switcher and one tick box on each of the 5 cards
     expect(find.text('Single'), findsOneWidget);
     expect(find.text('All (5)'), findsOneWidget);
     expect(find.text('Online (2)'), findsOneWidget);

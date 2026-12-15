@@ -121,74 +121,7 @@ class _LoginPageState extends State<LoginPage> {
   /// accepted the Admin Portal opens on top of this page.
   Future<void> _openAdminLoginDialog() async {
     final client = AdminClient(baseUrl: () => s.serverUrl, client: widget.adminHttp);
-    final pin = TextEditingController();
-    var dlgErr = '';
-    var dlgBusy = false;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDlg) {
-            Future<void> signIn() async {
-              if (pin.text.trim().isEmpty) {
-                setDlg(() => dlgErr = 'Enter the Admin PIN.');
-                return;
-              }
-              setDlg(() {
-                dlgBusy = true;
-                dlgErr = '';
-              });
-              try {
-                await client.login(pin.text);
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              } on ServerException catch (e) {
-                if (!ctx.mounted) return;
-                setDlg(() {
-                  dlgBusy = false;
-                  dlgErr = e.code == 'wrong_password' ? 'Wrong Admin PIN.' : e.message;
-                });
-              }
-            }
-
-            return AlertDialog(
-              title: const Row(children: [
-                Icon(Icons.admin_panel_settings_outlined, size: 22),
-                SizedBox(width: 8),
-                Flexible(child: Text('Admin Portal Sign In', style: TextStyle(fontWeight: FontWeight.w800))),
-              ]),
-              content: SizedBox(
-                width: 360,
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  TextField(
-                    key: const Key('admin-pin'),
-                    controller: pin,
-                    autofocus: true,
-                    obscureText: true,
-                    enabled: !dlgBusy,
-                    onSubmitted: (_) => signIn(),
-                    decoration: plainField().copyWith(labelText: 'Admin PIN'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text('The admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
-                  if (dlgErr.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(dlgErr, key: const Key('admin-error'), style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                  ],
-                ]),
-              ),
-              actions: [
-                TextButton(onPressed: dlgBusy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                FilledButton(
-                  onPressed: dlgBusy ? null : signIn,
-                  child: dlgBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Text('Sign In'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    pin.dispose();
+    final ok = await showDialog<bool>(context: context, builder: (_) => _AdminPinDialog(client: client));
     if (ok == true && mounted) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminPortalPage(client: client)));
       await client.logout();
@@ -435,6 +368,87 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// The popup: one field for the Admin PIN, Cancel and Sign In. It owns its text box, so the box lives exactly as
+/// long as the popup does (including while it fades away).
+class _AdminPinDialog extends StatefulWidget {
+  final AdminClient client;
+  const _AdminPinDialog({required this.client});
+  @override
+  State<_AdminPinDialog> createState() => _AdminPinDialogState();
+}
+
+class _AdminPinDialogState extends State<_AdminPinDialog> {
+  final pin = TextEditingController();
+  String err = '';
+  bool busy = false;
+
+  @override
+  void dispose() {
+    pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (pin.text.trim().isEmpty) {
+      setState(() => err = 'Enter the Admin PIN.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      err = '';
+    });
+    try {
+      await widget.client.login(pin.text);
+      if (mounted) Navigator.pop(context, true);
+    } on ServerException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        err = e.code == 'wrong_password' ? 'Wrong Admin PIN.' : e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(children: [
+        Icon(Icons.admin_panel_settings_outlined, size: 22),
+        SizedBox(width: 8),
+        Flexible(child: Text('Admin Portal Sign In', style: TextStyle(fontWeight: FontWeight.w800))),
+      ]),
+      content: SizedBox(
+        width: 360,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            key: const Key('admin-pin'),
+            controller: pin,
+            autofocus: true,
+            obscureText: true,
+            enabled: !busy,
+            onSubmitted: (_) => _signIn(),
+            decoration: plainField().copyWith(labelText: 'Admin PIN'),
+          ),
+          const SizedBox(height: 8),
+          Text('The admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
+          if (err.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(err, key: const Key('admin-error'), style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: busy ? null : _signIn,
+          child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Text('Sign In'),
+        ),
+      ],
     );
   }
 }
