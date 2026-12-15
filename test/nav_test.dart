@@ -20,7 +20,7 @@ import 'package:solar_plant/ui/service_level.dart';
 import 'package:solar_plant/ui/sun_scene.dart';
 import 'package:solar_plant/ui/theme.dart';
 
-/// The bottom bar: tab order, icons, the sliding highlight and the screen transition.
+/// The bottom bar: tab order, icons, names, the Estimator ring and the screen transition.
 
 /// The tab icons come from the tabler_icons_plus font; a plain test run doesn't load it, so find it in
 /// the package cache and register it (otherwise every icon would draw as a square).
@@ -114,17 +114,8 @@ Color? _labelColor(WidgetTester t, String label) =>
 /// The capsule itself (inside its coloured edge).
 Rect _capsule(WidgetTester t) => t.getRect(find.descendant(of: find.byType(AppNavBar), matching: find.byType(LayoutBuilder)).first);
 
-/// Pill's left edge on screen.
-double _pillX(WidgetTester t) =>
-    t.getTopLeft(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(DecoratedBox)).first).dx;
-
-/// Left edge the pill should have under tab [i] of a five-tab bar on a 412 px wide phone.
-double _pillFor(int i) {
-  const inner = 412 - 2 * AppNavBar.sideGap - 2 * AppNavBar.edge;
-  final slot = AppNavBar.slotWidth(inner, 5);
-  final lefts = [0.0, slot, slot * 2, slot * 2 + AppNavBar.centreSlotW, slot * 3 + AppNavBar.centreSlotW];
-  return AppNavBar.sideGap + AppNavBar.edge + lefts[i] + (slot - AppNavBar.pillWidth(slot)) / 2;
-}
+/// The ring round the Estimator icon: its size, and its gradient while it is picked.
+Finder get _ring => find.descendant(of: find.byType(AppNavBar), matching: find.byType(AnimatedContainer));
 
 void _phone(WidgetTester t, Size size) {
   t.view.physicalSize = size;
@@ -150,40 +141,44 @@ void main() {
     await SunScenePainter.preload();
   });
 
-  testWidgets('employee bar: Home, Inverter, round Estimator in the middle, Appliance, Service', (t) async {
+  testWidgets('employee bar: Home, Inverter, Estimator in the middle, Appliance, Service, every tab named', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    final xs = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service']) t.getCenter(_barText(l)).dx];
+    final xs = [for (final l in ['Home', 'Inverter', 'Estimator', 'Appliance Analysis', 'Service']) t.getCenter(_barText(l)).dx];
     for (var i = 1; i < xs.length; i++) {
       expect(xs[i], greaterThan(xs[i - 1]), reason: 'tab $i sits right of tab ${i - 1}');
     }
     expect(s.visibleTabs, [0, 3, 1, 2, 4]);
-    // the middle tab is exactly in the middle, between Inverter and Appliance, with no name under it
-    final mid = find.byTooltip('Estimator');
-    expect(mid, findsOneWidget);
-    expect(_barText('Estimator'), findsNothing, reason: 'the round button carries no name');
-    expect(t.getCenter(mid).dx, closeTo(206, 1));
-    expect(t.getCenter(mid).dx, allOf(greaterThan(xs[1]), lessThan(xs[2])));
-    // not picked: a plain line icon the same size as the others, with no coloured background
-    final disc = t.widget<AnimatedContainer>(find.descendant(of: mid, matching: find.byType(AnimatedContainer)));
-    expect((disc.decoration! as BoxDecoration).color, Colors.transparent);
+    // the Estimator tab is exactly in the middle and carries its name like the others
+    expect(t.getCenter(_barText('Estimator')).dx, closeTo(206, 1));
+    // not picked: a plain line icon the same size as the others, with no ring and no coloured background
+    final ring = t.widget<AnimatedContainer>(_ring);
+    expect((ring.decoration! as BoxDecoration).gradient, isNull);
+    expect(t.widget<Icon>(_barIcon(TablerIcons.calculator)).size, AppNavBar.iconSize);
     expect(t.widget<Icon>(_barIcon(TablerIcons.calculator)).size, t.widget<Icon>(_barIcon(TablerIcons.home)).size);
     expect(t.getSize(_barIcon(TablerIcons.calculator)), t.getSize(_barIcon(TablerIcons.home)));
+    // every tab is the same width
+    final tabs = find.descendant(of: find.byType(AppNavBar), matching: find.byType(InkWell));
+    expect(tabs, findsNWidgets(5));
+    final w = t.getSize(tabs.first).width;
+    for (var i = 0; i < 5; i++) {
+      expect(t.getSize(tabs.at(i)).width, closeTo(w, 0.01), reason: 'tab $i is as wide as the first');
+    }
     await _shot(t, 'nav-employee-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('every tab is on the same two lines: all the icons on one, labels on the next', (t) async {
+  testWidgets('every tab is on the same two lines: all the icons on one, names on the next', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    final disc = t.getCenter(_barIcon(TablerIcons.calculator)).dy;
-    for (final icon in [TablerIcons.home, TablerIcons.bolt, TablerIcons.fridge, TablerIcons.tool]) {
-      expect(t.getCenter(_barIcon(icon)).dy, closeTo(disc, 0.6), reason: 'the icon is level with the middle tab icon');
+    final line = t.getCenter(_barIcon(TablerIcons.home)).dy;
+    for (final icon in [TablerIcons.bolt, TablerIcons.calculator, TablerIcons.fridge, TablerIcons.tool]) {
+      expect(t.getCenter(_barIcon(icon)).dy, closeTo(line, 0.6), reason: 'the icon is level with the Home icon');
     }
-    final tops = [for (final l in ['Home', 'Inverter', 'Appliance Analysis', 'Service']) t.getTopLeft(_barText(l)).dy];
+    final tops = [for (final l in ['Home', 'Inverter', 'Estimator', 'Appliance Analysis', 'Service']) t.getTopLeft(_barText(l)).dy];
     for (final y in tops) {
-      expect(y, closeTo(tops.first, 0.6), reason: 'one row or two, every label starts on the same line');
+      expect(y, closeTo(tops.first, 0.6), reason: 'one row or two, every name starts on the same line');
     }
-    expect(tops.first, greaterThan(disc), reason: 'labels are below the icon line');
+    expect(tops.first, greaterThan(line), reason: 'names are below the icon line');
     await _shot(t, 'nav-aligned');
     await t.pumpWidget(const SizedBox());
     s.dispose();
@@ -226,7 +221,9 @@ void main() {
     expect(t.getBottomLeft(find.byType(TabStack)).dy, lessThanOrEqualTo(r.top));
     // yellow to green edge
     final edge = t.widgetList<DecoratedBox>(find.descendant(of: find.byType(AppNavBar), matching: find.byType(DecoratedBox))).map((d) => d.decoration).whereType<BoxDecoration>().firstWhere((d) => d.gradient != null);
-    expect((edge.gradient! as LinearGradient).colors, [kBrandYellow, kBrandGreen]);
+    expect((edge.gradient! as LinearGradient).colors, AppNavBar.rim);
+    expect(AppNavBar.rim.first, kBrandYellow);
+    expect(AppNavBar.rim.last, kBrandGreen);
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
@@ -254,10 +251,8 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('switching tabs fades the screens across and slides the highlight with them', (t) async {
+  testWidgets('switching tabs fades the screens across', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    final x0 = _pillX(t);
-    expect(x0, closeTo(_pillFor(0), 0.5));
     expect(find.byType(EmployeeHomePage), findsOneWidget);
     expect(find.byType(InverterTab), findsNothing);
 
@@ -265,49 +260,49 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 100)); // the animation starts on this frame
     await t.pump(const Duration(milliseconds: 140));
-    // half way: both screens are on show, neither at full strength, and the highlight is between the two tabs
+    // half way: both screens are on show, neither at full strength
     expect(find.byType(EmployeeHomePage), findsOneWidget);
     expect(find.byType(InverterTab), findsOneWidget);
     final opacities = _slotOpacities(t).where((o) => o > 0 && o < 1).toList();
     expect(opacities.length, 2);
     expect(opacities.reduce((a, b) => a + b), closeTo(1.0, 1e-9));
-    final xm = _pillX(t);
-    expect(xm, greaterThan(x0));
     await _shot(t, 'nav-mid-transition');
 
     await t.pump(const Duration(milliseconds: 400));
     expect(find.byType(InverterTab), findsOneWidget);
     expect(find.byType(EmployeeHomePage), findsNothing);
-    final x1 = _pillX(t);
-    expect(x1, greaterThan(xm));
-    expect(x1, closeTo(_pillFor(1), 0.5)); // lands exactly under the second tab
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('picking the middle tab puts its icon, in yellow, on an orange circle and hides the highlight', (t) async {
+  testWidgets('picking Estimator rings its icon (orange into yellow, no fill), icon yellow, name orange', (t) async {
     final s = await _signedIn(t, UserRole.employee);
-    await t.tap(find.byTooltip('Estimator'));
+    await t.tap(_barText('Estimator'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
     await t.pump(const Duration(milliseconds: 500));
     expect(s.tab, 1);
-    final disc = t.widget<AnimatedContainer>(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer)));
-    final dec = disc.decoration! as BoxDecoration;
+    final ring = t.widget<AnimatedContainer>(_ring);
+    final dec = ring.decoration! as BoxDecoration;
     expect(dec.shape, BoxShape.circle);
-    expect(dec.color, kBrandOrange);
+    expect((dec.gradient! as LinearGradient).colors, AppNavBar.ringColors);
+    expect(dec.color, isNull, reason: 'the ring is not a filled disc');
+    expect(t.getSize(_ring), const Size(AppNavBar.ringSize, AppNavBar.ringSize));
+    // the inside of the ring is the bar's own colour, not yellow
+    final inner = t.widget<DecoratedBox>(find.descendant(of: _ring, matching: find.byType(DecoratedBox)).last).decoration as BoxDecoration;
+    expect(inner.color, C.card);
     expect(_iconColor(t, TablerIcons.calculator), kBrandYellow);
-    expect(t.getSize(find.descendant(of: find.byTooltip('Estimator'), matching: find.byType(AnimatedContainer))), const Size(AppNavBar.centreSize, AppNavBar.centreSize));
-    final pill = t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity)));
-    expect(pill.opacity, 0);
+    expect(_labelColor(t, 'Estimator'), kBrandOrange);
+    expect(t.getSize(_barIcon(TablerIcons.calculator)), t.getSize(_barIcon(TablerIcons.home)), reason: 'same icon size as the other tabs');
     await _shot(t, 'nav-estimator-selected');
-    // and back to a normal tab brings the highlight back, under that tab
+    // and back to a normal tab takes the ring away
     await t.tap(_barText('Service'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(s.tab, 4);
-    expect(t.widget<AnimatedOpacity>(find.descendant(of: find.byType(AnimatedPositioned), matching: find.byType(AnimatedOpacity))).opacity, 1);
-    expect(_pillX(t), closeTo(_pillFor(4), 0.5));
+    expect((t.widget<AnimatedContainer>(_ring).decoration! as BoxDecoration).gradient, isNull);
+    expect(_iconColor(t, TablerIcons.calculator), isNot(kBrandYellow));
+    expect(_labelColor(t, 'Estimator'), isNot(kBrandOrange));
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
@@ -326,20 +321,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.pump(const Duration(milliseconds: 400));
     expect(t.state(find.byType(EmployeeHomePage)), same(before));
-    expect(_pillX(t), closeTo(_pillFor(0), 0.5)); // the highlight went back under the first tab
     await t.pumpWidget(const SizedBox());
     s.dispose();
   });
 
-  testWidgets('customer bar has Home, a round Appliance button and Service only', (t) async {
+  testWidgets('customer bar has Home, Appliance Analysis and Service only, no ring', (t) async {
     final s = await _signedIn(t, UserRole.customer);
     expect(s.visibleTabs, [0, 2, 4]);
     expect(_barText('Inverter'), findsNothing);
-    expect(find.byTooltip('Estimator'), findsNothing);
-    expect(find.byTooltip('Appliance Analysis'), findsOneWidget);
-    expect(t.getCenter(find.byTooltip('Appliance Analysis')).dx, closeTo(206, 1));
+    expect(_barText('Estimator'), findsNothing);
+    expect(_barText('Appliance Analysis'), findsOneWidget);
+    expect(t.getCenter(_barText('Appliance Analysis')).dx, closeTo(206, 1));
     expect(_barText('Home'), findsOneWidget);
     expect(_barText('Service'), findsOneWidget);
+    expect(_ring, findsNothing);
     await _shot(t, 'nav-customer-home');
     await t.pumpWidget(const SizedBox());
     s.dispose();

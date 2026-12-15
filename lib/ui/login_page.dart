@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../core/accounts.dart';
+import '../core/admin_client.dart';
 import '../core/server_client.dart';
 import '../core/store.dart';
+import 'admin_portal_page.dart';
+import 'animated_solar_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Sign-in: choose Customer or Employee, enter the mobile number, then the OTP.
 class LoginPage extends StatefulWidget {
   final AppState state;
-  const LoginPage({super.key, required this.state});
+  /// Tests hand in a stand-in laptop server for the Admin Portal; the app uses the real network.
+  final http.Client? adminHttp;
+  const LoginPage({super.key, required this.state, this.adminHttp});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -21,6 +27,8 @@ class _LoginPageState extends State<LoginPage> {
   bool otpStep = false;
   String error = '';
   bool busy = false;
+  int _logoTaps = 0;
+  DateTime? _lastLogoTap;
 
   @override
   void dispose() {
@@ -92,6 +100,98 @@ class _LoginPageState extends State<LoginPage> {
         busy = false;
         error = err;
       });
+    }
+  }
+
+  /// Five quick taps on the logo open the admin sign-in popup. There is no visible button for it.
+  void _onLogoTap() {
+    final now = DateTime.now();
+    final last = _lastLogoTap;
+    if (last == null || now.difference(last) > const Duration(seconds: 3)) _logoTaps = 0;
+    _lastLogoTap = now;
+    _logoTaps++;
+    if (_logoTaps >= 5) {
+      _logoTaps = 0;
+      _lastLogoTap = null;
+      _openAdminLoginDialog();
+    }
+  }
+
+  /// "Admin Portal Sign In": the PIN is the admin password of the laptop server. After it is
+  /// accepted the Admin Portal opens on top of this page.
+  Future<void> _openAdminLoginDialog() async {
+    final client = AdminClient(baseUrl: () => s.serverUrl, client: widget.adminHttp);
+    final pin = TextEditingController();
+    var dlgErr = '';
+    var dlgBusy = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlg) {
+            Future<void> signIn() async {
+              if (pin.text.trim().isEmpty) {
+                setDlg(() => dlgErr = 'Enter the Admin PIN.');
+                return;
+              }
+              setDlg(() {
+                dlgBusy = true;
+                dlgErr = '';
+              });
+              try {
+                await client.login(pin.text);
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              } on ServerException catch (e) {
+                if (!ctx.mounted) return;
+                setDlg(() {
+                  dlgBusy = false;
+                  dlgErr = e.code == 'wrong_password' ? 'Wrong Admin PIN.' : e.message;
+                });
+              }
+            }
+
+            return AlertDialog(
+              title: const Row(children: [
+                Icon(Icons.admin_panel_settings_outlined, size: 22),
+                SizedBox(width: 8),
+                Flexible(child: Text('Admin Portal Sign In', style: TextStyle(fontWeight: FontWeight.w800))),
+              ]),
+              content: SizedBox(
+                width: 360,
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  TextField(
+                    key: const Key('admin-pin'),
+                    controller: pin,
+                    autofocus: true,
+                    obscureText: true,
+                    enabled: !dlgBusy,
+                    onSubmitted: (_) => signIn(),
+                    decoration: plainField().copyWith(labelText: 'Admin PIN'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('The admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
+                  if (dlgErr.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(dlgErr, key: const Key('admin-error'), style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ],
+                ]),
+              ),
+              actions: [
+                TextButton(onPressed: dlgBusy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: dlgBusy ? null : signIn,
+                  child: dlgBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Text('Sign In'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    pin.dispose();
+    if (ok == true && mounted) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminPortalPage(client: client)));
+      await client.logout();
     }
   }
 
@@ -200,17 +300,17 @@ class _LoginPageState extends State<LoginPage> {
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(
-                  child: Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle, border: Border.all(color: C.line)),
-                    child: Icon(Icons.wb_sunny_rounded, color: C.sun, size: 44),
+                  child: GestureDetector(
+                    key: const Key('login-logo'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _onLogoTap,
+                    child: AnimatedSolarIcon(kind: SolarIconKind.brandEmblem, dark: C.dark, active: true, size: 86),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Gen Solar', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                const Text('SOLAR PLANT', textAlign: TextAlign.center, style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: .6)),
                 const SizedBox(height: 2),
-                Text('Solar Plant', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                Text('Gen Solar · Solar Planning & EPC Suite', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 13.5, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 26),
                 Panel(
                   radius: 26,

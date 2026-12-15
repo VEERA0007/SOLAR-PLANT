@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:solar_plant/core/accounts.dart';
 import 'package:solar_plant/core/appliance_data.dart';
+import 'package:solar_plant/ui/app_nav.dart';
 import 'package:solar_plant/ui/login_page.dart';
 import 'package:solar_plant/ui/permissions.dart';
 import 'package:solar_plant/ui/profile_dialog.dart';
@@ -131,7 +132,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(Harness(s));
       await t.pump(const Duration(seconds: 1));
-      await t.tap(find.byTooltip('Estimator'));
+      await t.tap(find.descendant(of: find.byType(AppNavBar), matching: find.text('Estimator')));
       await t.pump(const Duration(seconds: 1));
       await t.pump(const Duration(milliseconds: 400)); // the tab change animates over 280 ms and starts on the first frame
       expect(t.takeException(), isNull);
