@@ -248,14 +248,21 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
     }
     if (b is QSub) return pw.Padding(padding: const pw.EdgeInsets.only(left: 4, bottom: 3), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null, color: _green));
     if (b is QPara) {
-      // a first line that starts further right is written with no-break spaces (a no-break space is 0.226 em wide)
-      final lead = b.firstLine > 0 ? '\u00A0' * (b.firstLine / (0.226 * 9)).round() : '';
+      final weight = b.bold ? pw.FontWeight.bold : null;
       return pw.Padding(
         padding: pw.EdgeInsets.only(left: b.indent, bottom: 3.3),
-        child: pw.SizedBox(
-          width: width - 2 * b.indent,
-          child: t('$lead${b.text}', weight: b.bold ? pw.FontWeight.bold : null, align: b.justify ? pw.TextAlign.justify : null),
-        ),
+        child: b.firstLine > 0
+            // only the first line starts further right: an empty box of that width leads the text
+            ? pw.RichText(
+                text: pw.TextSpan(
+                  style: pw.TextStyle(fontSize: 9, fontWeight: weight, color: _slate),
+                  children: [
+                    pw.WidgetSpan(child: pw.SizedBox(width: b.firstLine, height: 1)),
+                    pw.TextSpan(text: cleanTextWide(b.text)),
+                  ],
+                ),
+              )
+            : t(b.text, weight: weight),
       );
     }
     if (b is QBullets) return bullets(b);
@@ -269,7 +276,8 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
     if (b is QSerif) return serifText(b, width);
     if (b is QInset) {
       final w = width - b.left - b.right;
-      return pw.Padding(padding: pw.EdgeInsets.only(left: b.left), child: pw.SizedBox(width: w, child: block(b.child, w)));
+      // Align lets the box be narrower than the tight width the page column hands down
+      return pw.Align(alignment: pw.Alignment.topLeft, child: pw.Padding(padding: pw.EdgeInsets.only(left: b.left), child: pw.SizedBox(width: w, child: block(b.child, w))));
     }
     if (b is QGap) return pw.SizedBox(height: b.pt);
     return pw.SizedBox();
@@ -316,7 +324,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
             child: pw.SizedBox(
               width: pageW,
               child: pw.Padding(
-                padding: pw.EdgeInsets.fromLTRB(page.sideGap, 11, page.sideGap, 0),
+                padding: pw.EdgeInsets.fromLTRB(page.sideGap, 7.5, page.sideGap, 0),
                 child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                   for (final b in page.blocks) pw.SizedBox(width: contentW, child: block(b, contentW)),
                 ]),

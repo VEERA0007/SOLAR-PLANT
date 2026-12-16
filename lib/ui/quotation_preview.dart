@@ -203,7 +203,7 @@ class _LetterheadPage extends StatelessWidget {
             child: SizedBox(
               width: _pageW,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(page.sideGap, 11, page.sideGap, 0),
+                padding: EdgeInsets.fromLTRB(page.sideGap, 7.5, page.sideGap, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in page.blocks) _block(b, word, _pageW - 2 * page.sideGap)]),
               ),
             ),
@@ -243,10 +243,12 @@ Widget _block(QBlock b, bool word, double width) {
   }
   if (b is QSub) return Padding(padding: const EdgeInsets.only(left: 4, bottom: 3), child: _t(b.text, weight: b.bold ? FontWeight.bold : null, color: _green));
   if (b is QPara) {
-    final lead = b.firstLine > 0 ? '\u00A0' * (b.firstLine / (0.226 * 9)).round() : '';
+    final style = TextStyle(fontFamily: 'Carlito', fontSize: 9, height: 1.2, color: _slate, fontWeight: b.bold ? FontWeight.bold : null);
     return Padding(
-      padding: EdgeInsets.only(left: b.indent, right: b.indent, bottom: 3.3),
-      child: _t('$lead${b.text}', weight: b.bold ? FontWeight.bold : null, align: b.justify ? TextAlign.justify : null),
+      padding: EdgeInsets.only(left: b.indent, bottom: 3.3),
+      child: b.firstLine > 0
+          ? Text.rich(TextSpan(style: style, children: [WidgetSpan(child: SizedBox(width: b.firstLine, height: 1)), TextSpan(text: b.text)]))
+          : _t(b.text, weight: b.bold ? FontWeight.bold : null),
     );
   }
   if (b is QBullets) return _bullets(b);

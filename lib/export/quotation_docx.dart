@@ -182,7 +182,7 @@ String _block(QBlock b, {int left = 0, int right = 0}) {
   }
   if (b is QHeading) return _heading(b.text, left: left, right: right);
   if (b is QSub) return _para(b.text, bold: b.bold, size: 18, color: _green, before: 80, after: 40, keepNext: true);
-  if (b is QPara) return _para(b.text, bold: b.bold, size: 18, after: 70, indent: (b.indent * 20).round(), rightIndent: (b.indent * 20).round(), firstLine: (b.firstLine * 20).round(), justify: b.justify);
+  if (b is QPara) return _para(b.text, bold: b.bold, size: 18, after: 70, indent: (b.indent * 20).round(), firstLine: (b.firstLine * 20).round());
   if (b is QBullets) return _bullets(b);
   if (b is QKv) return _kv(b);
   if (b is QTable) return _table(b, left: left, right: right);

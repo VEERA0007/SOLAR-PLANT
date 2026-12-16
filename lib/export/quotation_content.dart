@@ -47,7 +47,6 @@ class QPara extends QBlock {
   final bool bold;
   final double indent, firstLine; // pt
   const QPara(this.text, {this.bold = false, this.indent = 0, this.firstLine = 0});
-  bool get justify => indent > 0;
 }
 
 /// How a list item is marked: a green dot, a green dash, a green diamond or a black round bullet.
@@ -284,10 +283,10 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
           : 'Taxes: GST will be charged as per applicable norms, at ${trimNum(p.gstPercent)}% of the project value. Any statutory revisions or new taxes/duties at the time of dispatch will be extra.');
 
   final page3 = QuotePage([
-    const QGap(14),
+    const QGap(17),
     const QSub('STEPS TO GO SOLAR'),
     const QImage('steps'),
-    const QGap(26),
+    const QGap(37),
     priceHeading,
     priceTable,
     const QGap(3),
@@ -296,7 +295,6 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above);\nRWA society: Rs. 18,000 per kW.',
       'The subsidy is credited directly to the customer bank account by DBT after the DISCOM commissioning inspection.',
     ], style: QBullet.dash, gap: 3.4),
-    const QGap(3),
     const QHeading('TERMS & CONDITIONS'),
     QBullets([
       taxText,
@@ -451,23 +449,23 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
   // ---- page 7: the rest of the terms, site pictures, contact and signatures
   final who = p.preparedBy.trim().isEmpty ? 'Gen Solar sales team' : '${p.preparedBy.trim()}${p.preparedByRole.trim().isEmpty ? '' : ' (${p.preparedByRole.trim()})'}';
   final page7 = QuotePage([
-    const QGap(44),
-    const QBullets([
+    const QGap(46),
+    const QInset(right: 35, QBullets([
       'Project commissioning dates may vary as per state-wise net-metering policy.',
       'Client shall provide Road Permit directly to the material vendor, if applicable.',
       'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
       'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission',
-    ], style: QBullet.disc, gap: 3.4),
+    ], style: QBullet.disc, gap: 3.4)),
     const QGap(14),
     const QSub('ADD SITE IMAGE BEFORE & AFTER', bold: false),
-    const QGap(285),
+    const QGap(293),
     const QHeading('CONTACT AND NEXT STEPS'),
     QKv([
       ('Project representative', who),
       if (p.preparedByMobile.trim().isNotEmpty) ('Mobile number', phoneText(p.preparedByMobile)),
       ('Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'),
     ]),
-    const QGap(18),
+    const QGap(24),
     const QKv([
       ('For GENESIS POWERONICS INDIA PVT. LTD.', 'Authorized signatory - signature and stamp'),
       ('Client acceptance and approval', 'Signature and date: ______________________'),
