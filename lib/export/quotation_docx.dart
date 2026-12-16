@@ -9,7 +9,6 @@ import 'quotation_content.dart';
 const _navy = '0F2942';
 // One green for every banner, heading, table head and highlight (the cover's green).
 const _green = '0E745C';
-const _mint = 'E6F2EE';
 const _gold = 'FBBF24';
 const _slate = '334155';
 const _muted = '64748B';
@@ -53,34 +52,48 @@ String _para(
       '${indent > 0 ? '<w:ind w:left="$indent"/>' : ''}<w:jc w:val="$align"/></w:pPr>$runs</w:p>';
 }
 
-String _heading(String text) =>
-    _para(' $text', bold: true, size: 19, color: 'FFFFFF', fill: _green, before: 40, after: 70, keepNext: true);
+String _heading(String text, {int left = 0, int right = 0}) =>
+    '<w:p><w:pPr><w:keepNext/><w:shd w:val="clear" w:color="auto" w:fill="$_green"/><w:spacing w:before="40" w:after="70"/>'
+    '${left > 0 || right > 0 ? '<w:ind w:left="$left" w:right="$right"/>' : ''}</w:pPr>${_run(' $text', bold: true, size: 19, color: 'FFFFFF')}</w:p>';
 
-String _bullet(String text) =>
-    '<w:p><w:pPr><w:spacing w:before="0" w:after="70"/><w:ind w:left="300" w:hanging="220"/></w:pPr>'
-    '${_run('-  ', bold: true, color: _green)}${_run(text)}</w:p>';
+/// A list: each item has its marker at the marker position and its text at the text position (hanging indent).
+String _bullets(QBullets b) {
+  final at = bulletAt(b.style, b.level);
+  final markerRun = switch (b.style) {
+    QBullet.dot => _run('•', bold: true, size: 18, color: _green),
+    QBullet.dash => _run('-', bold: true, size: 18, color: _green),
+    QBullet.diamond => _run('❖', size: 14, color: _green, font: 'Segoe UI Symbol'),
+    QBullet.disc => _run('●', size: 12, color: '1F2937'),
+  };
+  final text = (at.text * 20).round(), hang = ((at.text - at.marker) * 20).round();
+  return [
+    for (final item in b.items)
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="$text"/></w:tabs><w:spacing w:before="0" w:after="34"/><w:ind w:left="$text" w:hanging="$hang"/></w:pPr>'
+          '$markerRun<w:r><w:tab/></w:r>${_run(item, size: 18)}</w:p>',
+  ].join();
+}
 
 String _tc(String inner, int width, {String? fill, String borders = '', bool middle = false}) =>
     '<w:tc><w:tcPr><w:tcW w:w="$width" w:type="dxa"/>${fill != null ? '<w:shd w:val="clear" w:color="auto" w:fill="$fill"/>' : ''}$borders${middle ? '<w:vAlign w:val="center"/>' : ''}</w:tcPr>$inner</w:tc>';
 
-String _tblStart(List<int> widths, {bool borders = true}) {
+String _tblStart(List<int> widths, {bool borders = true, int indent = 0}) {
   final b = borders
       ? '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="$_border"/><w:left w:val="single" w:sz="4" w:space="0" w:color="$_border"/>'
           '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="$_border"/><w:right w:val="single" w:sz="4" w:space="0" w:color="$_border"/>'
           '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="$_border"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="$_border"/></w:tblBorders>'
       : '';
-  return '<w:tbl><w:tblPr><w:tblW w:w="${widths.fold(0, (a, b) => a + b)}" w:type="dxa"/>$b<w:tblLayout w:type="fixed"/>'
+  return '<w:tbl><w:tblPr><w:tblW w:w="${widths.fold(0, (a, b) => a + b)}" w:type="dxa"/>${indent > 0 ? '<w:tblInd w:w="$indent" w:type="dxa"/>' : ''}$b<w:tblLayout w:type="fixed"/>'
       '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr>'
       '<w:tblGrid>${[for (final w in widths) '<w:gridCol w:w="$w"/>'].join()}</w:tblGrid>';
 }
 
 String _spacer() => _para('', after: 40, size: 8);
 
-String _table(QTable t) {
+String _table(QTable t, {int left = 0, int right = 0}) {
   final total = t.shares.fold<double>(0, (a, b) => a + b);
-  final w = [for (final x in t.shares) (_textWidth * x / total).floor()];
+  final w = [for (final x in t.shares) ((_textWidth - left - right) * x / total).floor()];
   const size = 17;
-  final b = StringBuffer(_tblStart(w));
+  final b = StringBuffer(_tblStart(w, indent: left));
   b.write('<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>');
   for (var i = 0; i < t.headers.length; i++) {
     b.write(_tc(_para(t.headers[i], bold: true, size: size, color: 'FFFFFF', after: 0, align: t.rightCols.contains(i) ? 'right' : 'left'), w[i], fill: _green, middle: true));
@@ -159,43 +172,31 @@ String _barTable(QBars c, {int rowTwips = 190, int cells = 16, int fontSize = 14
   return out.toString();
 }
 
-/// The "5 Steps to Go Solar" strip: five shaded columns, each with a green STEP n head, a title and a one-line detail.
-String _steps(QSteps s) {
-  final n = s.steps.length;
-  final w = List<int>.filled(n, _textWidth ~/ n);
-  final b = StringBuffer(_tblStart(w));
-  const noB = '<w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="$_green"/><w:left w:val="single" w:sz="4" w:space="0" w:color="FFFFFF"/>'
-      '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="$_green"/><w:right w:val="single" w:sz="4" w:space="0" w:color="FFFFFF"/></w:tcBorders>';
-  b.write('<w:tr><w:trPr><w:cantSplit/></w:trPr>');
-  for (var i = 0; i < n; i++) {
-    b.write(_tc(_para('STEP ${i + 1}', bold: true, size: 15, color: 'FFFFFF', align: 'center', after: 0), w[i], fill: _green, borders: noB, middle: true));
-  }
-  b.write('</w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr>');
-  for (var i = 0; i < n; i++) {
-    b.write(_tc(_para(s.steps[i].$1, bold: true, size: 16, color: _green, align: 'center', after: 0), w[i], fill: _mint, borders: noB, middle: true));
-  }
-  b.write('</w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr>');
-  for (var i = 0; i < n; i++) {
-    b.write(_tc(_para(s.steps[i].$2, size: 14, color: _muted, align: 'center', after: 0), w[i], fill: _mint, borders: noB, middle: true));
-  }
-  b.write('</w:tr></w:tbl>');
-  b.write(_spacer());
-  return b.toString();
-}
-
-String _block(QBlock b) {
+String _block(QBlock b, {int left = 0, int right = 0}) {
   if (b is QBanner) {
-    return _para(' ${b.tagline}', bold: true, size: 15, color: _gold, fill: _green, before: 0, after: 0) +
+    return (b.tagline.isEmpty ? '' : _para(' ${b.tagline}', bold: true, size: 15, color: _gold, fill: _green, before: 0, after: 0)) +
         _para(' ${b.title}', bold: true, size: 34, color: 'FFFFFF', fill: _green, before: 0, after: 90);
   }
-  if (b is QHeading) return _heading(b.text);
-  if (b is QSteps) return _steps(b);
-  if (b is QSub) return _para(b.text, bold: true, size: 18, color: _green, before: 80, after: 40, keepNext: true);
-  if (b is QPara) return _para(b.text, bold: b.bold, size: 17, after: 70);
-  if (b is QBullets) return b.items.map(_bullet).join();
+  if (b is QHeading) return _heading(b.text, left: left, right: right);
+  if (b is QSub) return _para(b.text, bold: b.bold, size: 18, color: _green, before: 80, after: 40, keepNext: true);
+  if (b is QPara) return _para(b.text, bold: b.bold, size: 18, after: 70, indent: (b.indent * 20).round());
+  if (b is QBullets) return _bullets(b);
   if (b is QKv) return _kv(b);
-  if (b is QTable) return _table(b);
+  if (b is QTable) return _table(b, left: left, right: right);
   if (b is QBars) return _barTable(b, rowTwips: b.labels.length > 14 ? 140 : 170, fontSize: b.labels.length > 14 ? 13 : 14);
+  if (b is QImage) {
+    final wTw = _textWidth - left - right;
+    final cx = wTw * 635; // twips to EMU
+    final cy = (cx / (kQuoteImageAspect[b.name] ?? 4)).round();
+    final rId = b.name == 'steps' ? 'rIdI1' : 'rIdI2';
+    return _inlineImage(rId, b.name == 'steps' ? 11 : 12, b.name, cx, cy, left: left, right: right);
+  }
+  if (b is QSerif) {
+    final runs = _run(b.text, bold: b.bold, size: (b.size * 2).round(), color: b.green ? _green : '000000', font: 'Times New Roman');
+    final lead = b.bullet ? _run('•  ', size: (b.size * 2).round(), color: '000000', font: 'Times New Roman') : '';
+    return '<w:p><w:pPr><w:spacing w:before="0" w:after="60"/><w:ind w:left="${(b.left * 20).round()}"/><w:jc w:val="${b.center ? 'center' : 'left'}"/></w:pPr>$lead$runs</w:p>';
+  }
+  if (b is QInset) return _block(b.child, left: (b.left * 20).round(), right: (b.right * 20).round());
   if (b is QGap) return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${(b.pt * 20).round()}" w:lineRule="exact"/></w:pPr></w:p>';
   return '';
 }
@@ -208,6 +209,16 @@ String _imageXml(int rId, int id, String name, int cx, int cy) =>
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="$id" name="$name.png"/><pic:cNvPicPr/></pic:nvPicPr>'
     '<pic:blipFill><a:blip r:embed="rId$rId"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'
+    '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+
+/// A picture inside the text, as wide as the text (less the insets).
+String _inlineImage(String rId, int id, String name, int cx, int cy, {int left = 0, int right = 0}) =>
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="40"/>${left > 0 || right > 0 ? '<w:ind w:left="$left" w:right="$right"/>' : ''}</w:pPr><w:r><w:drawing>'
+    '<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="$cx" cy="$cy"/><wp:docPr id="$id" name="$name"/>'
+    '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+    '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="$id" name="$name.jpg"/><pic:cNvPicPr/></pic:nvPicPr>'
+    '<pic:blipFill><a:blip r:embed="$rId"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
     '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'
     '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
 
@@ -241,10 +252,11 @@ const _ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/ma
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
     'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
 
-/// The same 6-page quotation as the PDF, as a real Word (.docx) file: the cover picture with the project details, then
-/// 5 pages on the Gensolar letterhead (the letterhead sits in the page header and footer).
-Uint8List buildQuotationDocx(Quotation q, {required Uint8List header, required Uint8List footer, required Uint8List cover}) {
+/// The same quotation as the PDF (7 pages, or the 5-page short one), as a real Word (.docx) file: the cover picture with the
+/// project details, then the pages on the Gensolar letterhead (the letterhead sits in the page header and footer).
+Uint8List buildQuotationDocx(Quotation q, {required QuoteAssets assets, bool short = false}) {
   final p = q.i;
+  final header = assets.header, footer = assets.footer, cover = assets.coverFor(short);
   const pageW = 7560310; // A4 width in EMU
   const pageH = 10692130; // A4 height in EMU
   final hCy = (pageW * _pngSize(header, 20) / _pngSize(header, 16)).round();
@@ -265,11 +277,11 @@ Uint8List buildQuotationDocx(Quotation q, {required Uint8List header, required U
   b.write('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>'
       '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:pPr></w:p>');
 
-  // ---- pages 2 to 6
-  final pages = quotationPages(q);
+  // ---- the pages after the cover
+  final pages = quotationPages(q, short: short);
   for (var i = 0; i < pages.length; i++) {
     if (i > 0) b.write('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
-    for (final blk in pages[i]) {
+    for (final blk in pages[i].blocks) {
       b.write(_block(blk));
     }
   }
@@ -320,6 +332,8 @@ Uint8List buildQuotationDocx(Quotation q, {required Uint8List header, required U
       '<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>'
       '<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
       '<Relationship Id="rIdC" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/cover.jpg"/>'
+      '<Relationship Id="rIdI1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/quote-steps.jpg"/>'
+      '<Relationship Id="rIdI2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/quote-payment-steps.jpg"/>'
       '</Relationships>';
 
   String imgRels(String file) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -347,6 +361,8 @@ Uint8List buildQuotationDocx(Quotation q, {required Uint8List header, required U
   addBin('word/media/letterhead-header.png', header);
   addBin('word/media/letterhead-footer.png', footer);
   addBin('word/media/cover.jpg', cover);
+  addBin('word/media/quote-steps.jpg', assets.steps);
+  addBin('word/media/quote-payment-steps.jpg', assets.payment);
 
   final encoded = ZipEncoder().encode(archive);
   return Uint8List.fromList(encoded ?? const <int>[]);

@@ -8,8 +8,9 @@ import 'quotation_sheet.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Quick Estimator: bill or units in, system size, cost, subsidy, saving and payback out in seconds.
-/// The numbers come from the same engine as the quotation, so what you see is what the PDF shows.
+/// Quick Estimator: bill or units in, the amount values out in seconds (system size, price, GST, subsidy, net amount).
+/// The numbers come from the same engine as the quotation. Its PDF is the 5-page proposal (cover, proposal page, price
+/// schedule, scope page, closing page); the full 7-page quotation comes from the Estimator tab and Give a Quotation.
 class QuickEstimatePage extends StatefulWidget {
   final AppState state;
   const QuickEstimatePage({super.key, required this.state});
@@ -138,28 +139,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                 if (quote == null || r == null)
                   Panel(child: Text('Enter the bill or units to see the estimate.', style: TextStyle(color: C.mute)))
                 else ...[
-                  Panel(
-                    radius: 22,
-                    border: C.orange,
-                    padding: const EdgeInsets.all(14),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Recommended system', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                      const SizedBox(height: 2),
-                      Text('${quote.capacityKwp.toStringAsFixed(2)} kWp', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: C.orange)),
-                      Text('${r.panels} panels x ${r.panelWp.round()} Wp · roof about ${r.roofSqft.round()} sq ft', style: TextStyle(color: C.mute, fontSize: 12.5)),
-                    ]),
-                  ),
-                  const SizedBox(height: 12),
-                  StatGrid([
-                    StatTile('Gross cost (incl. GST)', inr(quote.grossCost)),
-                    StatTile('Subsidy', quote.subsidy > 0 ? inr(quote.subsidy) : 'Not applicable'),
-                    StatTile('Net payable', inr(quote.netPayable), hi: true),
-                    StatTile('Payback', quote.payback == null ? '-' : '${fmt1(quote.payback!)} years'),
-                    StatTile('Generation per year', '${groupIndian(quote.annualGen)} kWh'),
-                    StatTile('Saving per month', inr(r.monthlySaving)),
-                    StatTile('25-year profit', inr(r.lifetimeProfit)),
-                    StatTile('CO2 avoided / year', '${fmt1(r.co2Tonnes)} t'),
-                  ]),
+                  _AmountValues(quote: quote),
                   SectionCard(
                     icon: Icons.person_outline,
                     title: 'For the quotation (optional here)',
@@ -174,7 +154,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                   Row(children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () => showQuotationSheet(context, s, _input()!),
+                        onPressed: () => showQuotationSheet(context, s, _input()!, short: true),
                         icon: const Icon(Icons.description_outlined, size: 20),
                         label: const Text('PDF / Word', style: TextStyle(fontWeight: FontWeight.w800)),
                         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: C.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
@@ -191,13 +171,51 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                     ),
                   ]),
                   const SizedBox(height: 8),
-                  Text('Estimate only. Final design, cost and subsidy depend on the site survey and DISCOM approval.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+                  Text('Estimate only. The PDF is the 5-page proposal. Final design, cost and subsidy depend on the site survey and DISCOM approval.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
                 ],
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The amount values only, the same rows as the "Commercial price schedule" of the proposal PDF.
+class _AmountValues extends StatelessWidget {
+  final Quotation quote;
+  const _AmountValues({required this.quote});
+
+  Widget _row(String k, String v, {bool bold = false, Color? color, bool last = false}) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: C.line))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(k, style: TextStyle(color: bold ? C.text : C.mute, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, fontSize: 13.5))),
+          const SizedBox(width: 10),
+          Text(v, style: TextStyle(fontWeight: FontWeight.w800, fontSize: bold ? 17 : 14, color: color)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = quote.i;
+    final subsidy = quote.subsidy > 0;
+    return Panel(
+      key: const ValueKey('quick-amounts'),
+      radius: 22,
+      border: C.orange,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Commercial price schedule (INR)', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5)),
+        const SizedBox(height: 4),
+        _row('System size', '${trimNum(quote.capacityKwp)} KW'),
+        _row('Basic system price (supply, installation and commissioning)', inr(quote.basicCost)),
+        if (p.gstOn) _row('Composite GST (${trimNum(p.gstPercent)}%)', '+ ${inr(quote.gstAmount)}'),
+        _row(p.gstOn ? 'Total contract value (inclusive of GST)' : 'Total contract value (excluding GST)', inr(quote.grossCost)),
+        _row('Less: PM Surya Ghar central subsidy', subsidy ? '- ${inr(quote.subsidy)}' : 'Not applicable', color: subsidy ? C.green : null),
+        _row('Effective net customer investment', inr(quote.netPayable), bold: true, color: C.orange, last: true),
+      ]),
     );
   }
 }

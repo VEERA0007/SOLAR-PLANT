@@ -37,12 +37,15 @@ jobs:
           [ -f quote_samples/quotation.pdf ] || exit 0
           export DEBIAN_FRONTEND=noninteractive
           timeout 300 sudo apt-get update -qq || true
-          timeout 420 sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation > /dev/null || true
+          timeout 420 sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation fonts-crosextra-carlito > /dev/null || true
           mkdir -p screenshots quote_render
           timeout 180 soffice --headless --convert-to pdf --outdir quote_render quote_samples/quotation.docx > /dev/null 2>&1 || true
-          pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
+          timeout 180 soffice --headless --convert-to pdf --outdir quote_render quote_samples/proposal.docx > /dev/null 2>&1 || true
+          pdftoppm -r 80 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
+          pdftoppm -r 80 -png quote_samples/proposal.pdf screenshots/proposal-pdf || true
           [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
-          cp quote_samples/quotation.pdf screenshots/ || true
+          [ -f quote_render/proposal.pdf ] && pdftoppm -r 45 -png quote_render/proposal.pdf screenshots/proposal-docx || true
+          cp quote_samples/quotation.pdf quote_samples/proposal.pdf screenshots/ || true
       - name: Upload layout screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -59,7 +62,7 @@ jobs:
           # a fresh temporary repository, so only the pictures and quotation files are pushed
           rm -rf /tmp/shots && mkdir /tmp/shots
           cp screenshots/*.png screenshots/*.pdf /tmp/shots/ 2>/dev/null || true
-          cp quote_samples/quotation.docx /tmp/shots/ 2>/dev/null || true
+          cp quote_samples/quotation.docx quote_samples/proposal.docx /tmp/shots/ 2>/dev/null || true
           cd /tmp/shots
           git init -q -b ci-screenshots
           git config user.name "ci"; git config user.email "ci@users.noreply.github.com"

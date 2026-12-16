@@ -46,3 +46,15 @@ flutter:
     - assets/images/gensolar-lh-header.png
     - assets/images/gensolar-lh-footer.png
     - assets/images/gensolar-cover.jpg
+    - assets/images/gensolar-cover-proposal.jpg
+    - assets/images/quote-steps.jpg
+    - assets/images/quote-payment-steps.jpg
+    - assets/fonts/Carlito-Regular.ttf
+    - assets/fonts/Carlito-Bold.ttf
+  fonts:
+    # Carlito (SIL Open Font License) has the same letter widths as Calibri, the font of the reference quotation.
+    - family: Carlito
+      fonts:
+        - asset: assets/fonts/Carlito-Regular.ttf
+        - asset: assets/fonts/Carlito-Bold.ttf
+          weight: 700

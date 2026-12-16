@@ -9,47 +9,55 @@ import 'text_clean.dart';
 
 const _navy = PdfColor.fromInt(0xFF0F2942); // text only
 const _green = PdfColor.fromInt(0xFF000000 | kQuoteGreen); // every heading bar, table head and highlight row
-const _mint = PdfColor.fromInt(0xFFE6F2EE);
 const _gold = PdfColor.fromInt(0xFFFBBF24);
 const _slate = PdfColor.fromInt(0xFF334155);
 const _muted = PdfColor.fromInt(0xFF64748B);
 const _light = PdfColor.fromInt(0xFFF1F5F9);
 const _border = PdfColor.fromInt(0xFFCBD5E1);
 const _grid = PdfColor.fromInt(0xFFE2E8F0);
+const _ink = PdfColor.fromInt(0xFF1F2937);
 
-const double _sideGap = 28; // space left and right of the text on the letterhead pages
+pw.Font _ttf(Uint8List b) => pw.Font.ttf(ByteData.sublistView(b));
 
-/// Builds the quotation: the cover page, then 5 pages on the Gensolar letterhead (see quotation_content.dart for what is
-/// on each page). [header] and [footer] are the letterhead images, [cover] is the A4 cover picture.
-Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, required Uint8List footer, required Uint8List cover}) async {
+/// Builds the quotation PDF: the cover page, then the pages on the Gensolar letterhead (see quotation_content.dart for
+/// what is on each page). The full quotation is 7 pages; with [short] (Quick Estimator) it is 5 pages, with the
+/// "PROPOSAL" cover.
+///
+/// Every page is its own PDF page, with its blocks scaled down a little if a long name or address ever makes them
+/// taller than the page, so a page never spills onto a second one.
+Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, bool short = false}) async {
   final p = q.i;
-  final headerImg = pw.MemoryImage(header);
-  final footerImg = pw.MemoryImage(footer);
-  final coverImg = pw.MemoryImage(cover);
+  final headerImg = pw.MemoryImage(assets.header);
+  final footerImg = pw.MemoryImage(assets.footer);
+  final coverImg = pw.MemoryImage(assets.coverFor(short));
+  final regular = _ttf(assets.fontRegular);
+  final bold = _ttf(assets.fontBold);
+  final sans = pw.Font.helvetica(); // the charts are drawn in Arial in the reference
+  final sansBold = pw.Font.helveticaBold();
+  final serif = pw.Font.times();
+  final serifBold = pw.Font.timesBold();
 
-  final doc = pw.Document(title: '${cleanText(q.title)} - Gensolar quotation', author: 'Gensolar');
+  final doc = pw.Document(title: '${cleanText(q.title)} - Gensolar ${short ? 'proposal' : 'quotation'}', author: 'Gensolar', theme: pw.ThemeData.withFont(base: regular, bold: bold));
 
   final pageW = PdfPageFormat.a4.width;
   final pageH = PdfPageFormat.a4.height;
-  final contentW = pageW - 2 * _sideGap;
 
   // ---------- page 1: the cover picture with the project details written on it ----------
   doc.addPage(_coverPage(coverOf(q), coverImg, pageW, pageH));
 
-  // ---------- pages 2 to 6 ----------
-  pw.Text t(String s, {double size = 8.7, pw.FontWeight? weight, PdfColor color = _slate, pw.TextAlign? align, double spacing = 1.6}) =>
-      pw.Text(cleanText(s), textAlign: align, style: pw.TextStyle(fontSize: size, fontWeight: weight, color: color, lineSpacing: spacing));
+  pw.Text t(String s, {double size = 9, pw.FontWeight? weight, PdfColor color = _slate, pw.TextAlign? align, double spacing = 1.0}) =>
+      pw.Text(cleanTextWide(s), textAlign: align, style: pw.TextStyle(fontSize: size, fontWeight: weight, color: color, lineSpacing: spacing));
 
   pw.Widget cell(String s, {bool head = false, bool bold = false, PdfColor? color, pw.TextAlign? align, double minH = 0, PdfColor? fill, bool left = false}) => pw.Container(
         color: fill,
         constraints: minH > 0 ? pw.BoxConstraints(minHeight: minH) : null,
         alignment: minH > 0 ? pw.Alignment.centerLeft : null,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4.2),
-        child: t(s, size: 8.4, weight: (head || bold || left) ? pw.FontWeight.bold : null, color: color ?? (left ? _navy : _slate), align: align, spacing: 1),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 3.6, vertical: 2.8),
+        child: t(s, size: 8.5, weight: (head || bold || left) ? pw.FontWeight.bold : null, color: color ?? (left ? _navy : _slate), align: align),
       );
 
   pw.Widget kv(QKv b) => pw.Table(
-        border: pw.TableBorder.all(color: _border, width: 0.6),
+        border: pw.TableBorder.all(color: _border, width: 0.5),
         columnWidths: const {0: pw.FlexColumnWidth(2.3), 1: pw.FlexColumnWidth(5)},
         defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
         children: [
@@ -58,7 +66,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
       );
 
   pw.Widget table(QTable b) => pw.Table(
-        border: pw.TableBorder.all(color: _border, width: 0.6),
+        border: pw.TableBorder.all(color: _border, width: 0.5),
         columnWidths: {for (var i = 0; i < b.shares.length; i++) i: pw.FlexColumnWidth(b.shares[i])},
         defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
         children: [
@@ -85,31 +93,52 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
         ],
       );
 
-  pw.Widget bullets(List<String> items) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        for (final s in items)
+  // The marker of a list item: a green dot, dash or diamond, or a black round bullet.
+  pw.Widget marker(QBullet style) {
+    switch (style) {
+      case QBullet.dot:
+        return pw.Padding(padding: const pw.EdgeInsets.only(top: 3.6), child: pw.Container(width: 3.6, height: 3.6, decoration: const pw.BoxDecoration(color: _green, shape: pw.BoxShape.circle)));
+      case QBullet.disc:
+        return pw.Padding(padding: const pw.EdgeInsets.only(top: 3.4), child: pw.Container(width: 4.2, height: 4.2, decoration: const pw.BoxDecoration(color: _ink, shape: pw.BoxShape.circle)));
+      case QBullet.diamond:
+        return pw.Padding(padding: const pw.EdgeInsets.only(top: 4.2), child: pw.Transform.rotate(angle: math.pi / 4, child: pw.Container(width: 3.4, height: 3.4, color: _green)));
+      case QBullet.dash:
+        return pw.Text('-', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _green));
+    }
+  }
+
+  pw.Widget bullets(QBullets b) {
+    final at = bulletAt(b.style, b.level);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 1.6),
+      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        for (final s in b.items)
           pw.Padding(
-            padding: const pw.EdgeInsets.only(bottom: 3.6),
+            padding: const pw.EdgeInsets.only(bottom: 1.7),
             child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Padding(padding: const pw.EdgeInsets.only(top: 3.2, right: 6, left: 2), child: pw.Container(width: 3.2, height: 3.2, color: _green)),
+              pw.SizedBox(width: at.marker),
+              pw.SizedBox(width: at.text - at.marker, child: marker(b.style)),
               pw.Expanded(child: t(s)),
             ]),
           ),
-      ]);
+      ]),
+    );
+  }
 
   pw.Widget legend(PdfColor c, String name) => pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
         pw.Container(width: 7, height: 7, color: c),
         pw.SizedBox(width: 3),
-        pw.Text(cleanText(name), style: const pw.TextStyle(fontSize: 7.4, color: _muted)),
+        pw.Text(cleanText(name), style: pw.TextStyle(font: sans, fontSize: 7.4, color: _muted)),
       ]);
 
-  pw.Widget bars(QBars b) {
+  pw.Widget bars(QBars b, double width) {
     final colA = b.scheme == QBarScheme.usageSolar ? const PdfColor.fromInt(0xFF94A3B8) : const PdfColor.fromInt(0xFF2563EB);
     final colB = b.scheme == QBarScheme.usageSolar ? const PdfColor.fromInt(0xFF16A34A) : const PdfColor.fromInt(0xFFF59E0B);
     final axis = chartAxis([...b.a, ...b.b].fold<double>(0, math.max));
     final n = b.labels.length;
     final isYears = n > 14;
     const chartH = 128.0, labelW = 36.0, xLabelH = 10.0;
-    final plotW = contentW - labelW - 14;
+    final plotW = width - labelW - 14;
     final slot = plotW / math.max(1, n);
     final bw = math.min(slot * 0.36, isYears ? 6.0 : 12.0);
     final ticks = [for (var i = 4; i >= 0; i--) groupIndian(axis.step * i)];
@@ -142,7 +171,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
     );
 
     return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-      pw.Text(cleanText(b.title), style: pw.TextStyle(fontSize: 8.8, fontWeight: pw.FontWeight.bold, color: _navy)),
+      pw.Text(cleanText(b.title), style: pw.TextStyle(font: sansBold, fontSize: 8.8, color: _navy)),
       pw.SizedBox(height: 3),
       pw.Row(children: [legend(colA, b.aName), pw.SizedBox(width: 12), legend(colB, b.bName)]),
       pw.SizedBox(height: 4),
@@ -156,7 +185,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
               width: labelW,
               height: chartH + 7,
               child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                for (final tk in ticks) pw.Padding(padding: const pw.EdgeInsets.only(right: 3), child: pw.Text(tk, style: const pw.TextStyle(fontSize: 6.4, color: _muted))),
+                for (final tk in ticks) pw.Padding(padding: const pw.EdgeInsets.only(right: 3), child: pw.Text(tk, style: pw.TextStyle(font: sans, fontSize: 6.4, color: _muted))),
               ]),
             ),
             pw.Padding(padding: const pw.EdgeInsets.only(top: 3.5), child: plot),
@@ -171,7 +200,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
                 for (var k = 0; k < n; k++)
                   pw.Expanded(
                     child: pw.Center(
-                      child: pw.Text(!isYears || k == 0 || (k + 1) % 5 == 0 ? cleanText(b.labels[k]) : '', style: const pw.TextStyle(fontSize: 6.6, color: _muted)),
+                      child: pw.Text(!isYears || k == 0 || (k + 1) % 5 == 0 ? cleanText(b.labels[k]) : '', style: pw.TextStyle(font: sans, fontSize: 6.6, color: _muted)),
                     ),
                   ),
               ]),
@@ -182,66 +211,39 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
     ]);
   }
 
-  // The steps to go solar: numbered circles on a line, each with its title and one line of detail.
-  pw.Widget steps(QSteps b) {
-    final n = b.steps.length;
-    final w = contentW - 20; // inside the padding
-    final slot = w / n;
-    return pw.Container(
-      padding: const pw.EdgeInsets.fromLTRB(10, 10, 10, 9),
-      decoration: pw.BoxDecoration(color: _mint, border: pw.Border.all(color: _green, width: 0.6), borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6))),
-      child: pw.Column(children: [
-        pw.SizedBox(
-          width: w,
-          height: 24,
-          child: pw.Stack(children: [
-            pw.Positioned(left: slot / 2, top: 11.4, child: pw.Container(width: w - slot, height: 1.2, color: _green)),
-            pw.Row(children: [
-              for (var i = 0; i < n; i++)
-                pw.SizedBox(
-                  width: slot,
-                  height: 24,
-                  child: pw.Center(
-                    child: pw.Container(
-                      width: 24,
-                      height: 24,
-                      alignment: pw.Alignment.center,
-                      decoration: pw.BoxDecoration(color: _green, shape: pw.BoxShape.circle, border: pw.Border.all(color: PdfColors.white, width: 1.6)),
-                      child: pw.Text('${i + 1}', style: pw.TextStyle(color: PdfColors.white, fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
-                    ),
-                  ),
-                ),
+  // The Times text of the energy page. The approximately sign is not in Times, so it is written in Carlito.
+  pw.Widget serifText(QSerif b, double width) {
+    final base = pw.TextStyle(font: b.bold ? serifBold : serif, fontSize: b.size, color: b.green ? _green : PdfColors.black, lineSpacing: 1.2);
+    final parts = cleanTextWide(b.text).split('≈');
+    final text = parts.length == 1
+        ? pw.Text(parts.first, textAlign: b.center ? pw.TextAlign.center : null, style: base)
+        : pw.RichText(
+            textAlign: b.center ? pw.TextAlign.center : null,
+            text: pw.TextSpan(style: base, children: [
+              for (var i = 0; i < parts.length; i++) ...[
+                if (i > 0) pw.TextSpan(text: '≈', style: base.copyWith(font: regular)),
+                pw.TextSpan(text: parts[i]),
+              ],
             ]),
-          ]),
-        ),
-        pw.SizedBox(height: 5),
-        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          for (final st in b.steps)
-            pw.SizedBox(
-              width: slot,
-              child: pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 3),
-                child: pw.Column(children: [
-                  t(st.$1, size: 7.9, weight: pw.FontWeight.bold, color: _green, align: pw.TextAlign.center, spacing: 1),
-                  pw.SizedBox(height: 2.4),
-                  t(st.$2, size: 6.9, align: pw.TextAlign.center, spacing: 1.2),
-                ]),
-              ),
-            ),
-        ]),
+          );
+    if (!b.bullet) return pw.Padding(padding: pw.EdgeInsets.only(left: b.left), child: text);
+    return pw.Padding(
+      padding: pw.EdgeInsets.only(left: b.left),
+      child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        pw.SizedBox(width: 18, child: pw.Text('•', style: base)),
+        pw.Expanded(child: text),
       ]),
     );
   }
 
-  pw.Widget block(QBlock b) {
+  pw.Widget block(QBlock b, double width) {
     if (b is QBanner) {
       return pw.Container(
-        padding: const pw.EdgeInsets.fromLTRB(14, 10, 14, 11),
-        decoration: const pw.BoxDecoration(color: _green, borderRadius: pw.BorderRadius.all(pw.Radius.circular(4))),
+        padding: pw.EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 3 : 2.5, 4, 3),
+        color: _green,
         child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Text(cleanText(b.tagline), style: pw.TextStyle(fontSize: 7.6, fontWeight: pw.FontWeight.bold, color: _gold)),
-          pw.SizedBox(height: 5),
-          pw.Text(cleanText(b.title), style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+          if (b.tagline.isNotEmpty) pw.Text(cleanTextWide(b.tagline), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: _gold)),
+          pw.Text(cleanTextWide(b.title), style: pw.TextStyle(fontSize: 17.4, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
         ]),
       );
     }
@@ -249,60 +251,75 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required Uint8List header, req
       return pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 4),
         child: pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 3.6, vertical: 0.9),
           color: _green,
-          child: pw.Text(cleanText(b.text), style: pw.TextStyle(color: PdfColors.white, fontSize: 9.4, fontWeight: pw.FontWeight.bold)),
+          child: pw.Text(cleanTextWide(b.text), style: pw.TextStyle(color: PdfColors.white, fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
         ),
       );
     }
-    if (b is QSub) return pw.Padding(padding: const pw.EdgeInsets.only(top: 5, bottom: 3), child: t(b.text, size: 9.2, weight: pw.FontWeight.bold, color: _green));
-    if (b is QPara) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null));
-    if (b is QBullets) return bullets(b.items);
+    if (b is QSub) return pw.Padding(padding: const pw.EdgeInsets.only(left: 4, bottom: 3), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null, color: _green));
+    if (b is QPara) return pw.Padding(padding: pw.EdgeInsets.only(left: b.indent, bottom: 3.3), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null));
+    if (b is QBullets) return bullets(b);
     if (b is QKv) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: kv(b));
     if (b is QTable) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: table(b));
-    if (b is QSteps) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: steps(b));
-    if (b is QBars) return bars(b);
+    if (b is QBars) return bars(b, width);
+    if (b is QImage) {
+      final aspect = kQuoteImageAspect[b.name] ?? 4;
+      return pw.Image(pw.MemoryImage(assets.imageNamed(b.name)), width: width, height: width / aspect, fit: pw.BoxFit.fill);
+    }
+    if (b is QSerif) return serifText(b, width);
+    if (b is QInset) return pw.Padding(padding: pw.EdgeInsets.only(left: b.left, right: b.right), child: block(b.child, width - b.left - b.right));
     if (b is QGap) return pw.SizedBox(height: b.pt);
     return pw.SizedBox();
   }
 
-  final body = <pw.Widget>[];
-  final pages = quotationPages(q);
-  for (var i = 0; i < pages.length; i++) {
-    if (i > 0) body.add(pw.NewPage());
-    for (final b in pages[i]) {
-      body.add(pw.Padding(padding: const pw.EdgeInsets.symmetric(horizontal: _sideGap), child: pw.SizedBox(width: contentW, child: block(b))));
-    }
-  }
+  final pages = quotationPages(q, short: short);
+  final total = pages.length + 1; // the cover is page 1
 
   // Fixed box for each letterhead image: an Image with only a fit mode takes all the height it is offered.
-  final hs = _pngSize(header) ?? (2067, 170);
-  final fs = _pngSize(footer) ?? (2067, 371);
+  final hs = _pngSize(assets.header) ?? (2067, 170);
+  final fs = _pngSize(assets.footer) ?? (2067, 371);
   final headerH = pageW * hs.$2 / hs.$1;
   final footerH = pageW * fs.$2 / fs.$1;
-  final lastPage = pages.length + 1; // the cover is page 1
 
-  doc.addPage(pw.MultiPage(
-    // zero margin: the letterhead images run edge to edge, the body is padded block by block
-    pageTheme: pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero),
-    header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      pw.Image(headerImg, width: pageW, height: headerH, fit: pw.BoxFit.fill),
-      pw.Padding(
-        padding: const pw.EdgeInsets.fromLTRB(_sideGap, 4, _sideGap, 6),
-        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
-          pw.Text(
-            cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page ${ctx.pageNumber} of $lastPage'),
-            style: const pw.TextStyle(fontSize: 7.6, color: _muted),
+  for (var i = 0; i < pages.length; i++) {
+    final page = pages[i];
+    final number = i + 2;
+    final contentW = pageW - 2 * page.sideGap;
+    doc.addPage(pw.Page(
+      // zero margin: the letterhead images run edge to edge, the body is padded block by block
+      pageTheme: pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero, theme: pw.ThemeData.withFont(base: regular, bold: bold)),
+      build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+        pw.Image(headerImg, width: pageW, height: headerH, fit: pw.BoxFit.fill),
+        pw.Padding(
+          padding: const pw.EdgeInsets.fromLTRB(kQuoteSideGap, 4, kQuoteSideGap, 6),
+          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
+            pw.Text(
+              cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page $number of $total'),
+              style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+            ),
+          ]),
+        ),
+        pw.Expanded(
+          child: pw.FittedBox(
+            fit: pw.BoxFit.scaleDown,
+            alignment: pw.Alignment.topLeft,
+            child: pw.SizedBox(
+              width: pageW,
+              child: pw.Padding(
+                padding: pw.EdgeInsets.fromLTRB(page.sideGap, 11, page.sideGap, 0),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  for (final b in page.blocks) pw.SizedBox(width: contentW, child: block(b, contentW)),
+                ]),
+              ),
+            ),
           ),
-        ]),
-      ),
-    ]),
-    footer: (ctx) => pw.Column(mainAxisSize: pw.MainAxisSize.min, crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      pw.SizedBox(height: 6),
-      pw.Image(footerImg, width: pageW, height: footerH, fit: pw.BoxFit.fill),
-    ]),
-    build: (ctx) => body,
-  ));
+        ),
+        pw.SizedBox(height: 6),
+        pw.Image(footerImg, width: pageW, height: footerH, fit: pw.BoxFit.fill),
+      ]),
+    ));
+  }
 
   return doc.save();
 }

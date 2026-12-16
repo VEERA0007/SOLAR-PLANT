@@ -29,6 +29,12 @@ Future<void> _loadFonts() async {
     }
     await loader.load();
   }
+  // the font of the quotation (the same letter widths as Calibri)
+  final carlito = FontLoader('Carlito');
+  for (final f in ['Regular', 'Bold']) {
+    carlito.addFont(Future.value(ByteData.view(Uint8List.fromList(File('assets/fonts/Carlito-$f.ttf').readAsBytesSync()).buffer)));
+  }
+  await carlito.load();
 }
 
 Quotation _quote({bool gstOn = true}) {
@@ -60,17 +66,17 @@ Future<void> _pagePng(WidgetTester t, int page, String name) async {
   });
 }
 
-Future<void> _open(WidgetTester t, Quotation q) async {
+Future<void> _open(WidgetTester t, Quotation q, {bool short = false}) async {
   C.apply(false);
   t.view.physicalSize = const Size(700, 9000);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
-  await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(false), home: QuotationPreviewPage(quotation: q)));
-  // let the three letterhead pictures decode
+  await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(false), home: QuotationPreviewPage(quotation: q, short: short)));
+  // let the letterhead and the quotation pictures decode
   await t.runAsync(() async {
     final ctx = t.element(find.byType(QuotationPreviewPage));
-    for (final a in ['gensolar-cover.jpg', 'gensolar-lh-header.png', 'gensolar-lh-footer.png']) {
+    for (final a in ['gensolar-cover.jpg', 'gensolar-cover-proposal.jpg', 'gensolar-lh-header.png', 'gensolar-lh-footer.png', 'quote-steps.jpg', 'quote-payment-steps.jpg']) {
       await precacheImage(AssetImage('assets/images/$a'), ctx);
     }
     await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -83,13 +89,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_loadFonts);
 
-  testWidgets('the preview shows all 6 pages, every heading on the one green, and the 5 steps', (t) async {
+  testWidgets('the preview shows all 7 pages, every heading on the one green, and the two pictures', (t) async {
     await _open(t, _quote());
-    for (var i = 1; i <= 6; i++) {
+    for (var i = 1; i <= 7; i++) {
       expect(find.byKey(ValueKey('preview-page-$i')), findsOneWidget, reason: 'page $i');
     }
-    expect(find.text('Page 6 of 6'), findsOneWidget);
-    expect(find.text('6 pages · A4 · PDF'), findsOneWidget);
+    expect(find.text('Page 7 of 7'), findsOneWidget);
+    expect(find.text('7 pages · A4 · PDF'), findsOneWidget);
     // cover text from the quotation
     expect(find.textContaining('RAVI KUMAR'), findsWidgets);
     // every section heading is on the same green
@@ -99,37 +105,50 @@ void main() {
       final c = e.widget as Container;
       expect((c.decoration as BoxDecoration).color, const Color(0xFF0E745C));
     }
-    // PDF: circles 1..5; the Word-only STEP n heads are not there
-    expect(find.byKey(const ValueKey('preview-steps')), findsOneWidget);
-    expect(find.text('Instant Estimate'), findsWidgets);
-    expect(find.text('STEP 1'), findsNothing);
-    for (var i = 1; i <= 5; i++) {
-      expect(find.text('$i'), findsWidgets);
+    // the steps picture (page 3) and the payment chevrons (page 5)
+    expect(find.byKey(const ValueKey('preview-image-steps')), findsOneWidget);
+    expect(find.byKey(const ValueKey('preview-image-payment')), findsOneWidget);
+    expect(find.text('DETAILED PROJECT REPORT'), findsOneWidget);
+    expect(find.text('Estimated Energy Generation'), findsOneWidget);
+    for (var i = 1; i <= 7; i++) {
+      await _pagePng(t, i, 'preview-pdf-$i');
     }
-    await _pagePng(t, 1, 'preview-pdf-1');
-    await _pagePng(t, 2, 'preview-pdf-2');
-    await _pagePng(t, 3, 'preview-pdf-3');
-    await _pagePng(t, 5, 'preview-pdf-5');
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('switching to Word shows the same pages with the 5 steps as a table', (t) async {
+  testWidgets('the short proposal shows 5 pages with PROPOSAL instead of the DPR wording', (t) async {
+    await _open(t, _quote(), short: true);
+    for (var i = 1; i <= 5; i++) {
+      expect(find.byKey(ValueKey('preview-page-$i')), findsOneWidget, reason: 'page $i');
+    }
+    expect(find.byKey(const ValueKey('preview-page-6')), findsNothing);
+    expect(find.text('Page 5 of 5'), findsOneWidget);
+    expect(find.text('5 pages · A4 · PDF'), findsOneWidget);
+    expect(find.text('PROPOSAL'), findsOneWidget);
+    expect(find.text('DETAILED PROJECT REPORT'), findsNothing);
+    expect(find.textContaining('25 YEARS OF GENESIS'), findsNothing);
+    expect(find.textContaining('ANNEXURE'), findsNothing);
+    expect(find.text('COMMERCIAL PRICE SCHEDULE (INR)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('preview-image-steps')), findsNothing);
+    for (var i = 1; i <= 5; i++) {
+      await _pagePng(t, i, 'preview-short-$i');
+    }
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('switching to Word shows the same pages', (t) async {
     await _open(t, _quote());
     await t.tap(find.text('Word'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('6 pages · A4 · Word (.docx)'), findsOneWidget);
+    expect(find.text('7 pages · A4 · Word (.docx)'), findsOneWidget);
     expect(find.byType(Table), findsWidgets);
-    for (var i = 1; i <= 5; i++) {
-      expect(find.text('STEP $i'), findsOneWidget);
-    }
-    expect(find.text('Monitor Live Performance'), findsWidgets);
-    await _pagePng(t, 3, 'preview-word-3');
+    expect(find.byKey(const ValueKey('preview-image-steps')), findsOneWidget);
     // and back
     await t.tap(find.text('PDF'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('STEP 1'), findsNothing);
+    expect(find.text('7 pages · A4 · PDF'), findsOneWidget);
   });
 
   testWidgets('with GST off the preview has no GST row', (t) async {

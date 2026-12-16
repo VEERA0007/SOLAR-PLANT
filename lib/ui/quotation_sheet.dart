@@ -11,15 +11,16 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// The one download window used by Quick Estimator, Give a Quotation and the Estimator tab.
-/// It always builds the same PDF and Word file from the same [QuotationInput].
-Future<void> showQuotationSheet(BuildContext context, AppState s, QuotationInput input) {
+/// It builds the PDF and Word file from the same [QuotationInput]: the full 7-page quotation, or with [short] (Quick
+/// Estimator) the 5-page proposal: cover, proposal page, price schedule, scope page and closing page.
+Future<void> showQuotationSheet(BuildContext context, AppState s, QuotationInput input, {bool short = false}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: C.card,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _QuotationSheet(state: s, input: input.copy()),
+    builder: (_) => _QuotationSheet(state: s, input: input.copy(), short: short),
   );
 }
 
@@ -37,7 +38,8 @@ QuotationInput withPreparedBy(AppState s, QuotationInput q) {
 class _QuotationSheet extends StatefulWidget {
   final AppState state;
   final QuotationInput input;
-  const _QuotationSheet({required this.state, required this.input});
+  final bool short;
+  const _QuotationSheet({required this.state, required this.input, this.short = false});
   @override
   State<_QuotationSheet> createState() => _QuotationSheetState();
 }
@@ -106,10 +108,10 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     return true;
   }
 
-  /// Shows the 6 pages as the PDF and the Word file will carry them. No quotation number is used up by a preview.
+  /// Shows the pages as the PDF and the Word file will carry them. No quotation number is used up by a preview.
   void _preview() {
     _readFields();
-    showQuotationPreview(context, Quotation.build(q));
+    showQuotationPreview(context, Quotation.build(q), short: widget.short);
   }
 
   Future<void> _go(bool word) async {
@@ -130,7 +132,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
       msgErr = false;
     });
     try {
-      final saved = word ? await downloadQuotationDocx(quote) : await downloadQuotationPdf(quote);
+      final saved = word ? await downloadQuotationDocx(quote, short: widget.short) : await downloadQuotationPdf(quote, short: widget.short);
       s.emp.addQuote(QuoteRec(
         id: q.quoteNumber,
         number: q.quoteNumber,
@@ -182,7 +184,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Quotation', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                Text(widget.short ? 'Proposal' : 'Quotation', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                 Text(q.quoteNumber.isEmpty ? 'Number is given when you download' : q.quoteNumber, style: TextStyle(color: C.mute, fontSize: 12.5)),
               ]),
             ),
@@ -272,7 +274,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text('6-page proposal: your cover page, then 5 pages on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+          Text(widget.short ? '5-page proposal: cover, proposal page, price schedule, scope and closing page. PDF and Word carry the same numbers.' : '7-page quotation: your cover page, then 6 pages on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
         ],
       ),
     );

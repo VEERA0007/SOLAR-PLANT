@@ -1,20 +1,27 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import '../core/calc.dart';
 import '../core/quotation.dart';
 
-/// What goes on each page of a quotation, written once. The PDF and the Word file both draw these blocks, so
-/// the two files carry the same words in the same order, and every fact is written in one place only.
+/// What goes on each page of a quotation, written once. The PDF, the Word file and the on-screen preview all draw
+/// these blocks, so the three carry the same words in the same order and every fact is written in one place only.
 ///
-/// A quotation is 6 pages: the cover (see [coverOf]) and the 5 pages from [quotationPages].
+/// The full quotation is 7 pages: the cover (see [coverOf]) and the 6 pages from [quotationPages], laid out like the
+/// reference quotation (page 5 holds the energy generation charts and the payment terms). The short quotation of the
+/// Quick Estimator is 5 pages: the cover, the proposal page, the price schedule, the scope and the closing page.
 
 /// The one green used behind every heading, table head and highlight row (the green of the cover page).
 const kQuoteGreen = 0x0E745C;
+
+/// Space left and right of the text on the letterhead pages (pt). The energy page (page 5) uses [kEnergySideGap].
+const double kQuoteSideGap = 42.5;
+const double kEnergySideGap = 18;
 
 sealed class QBlock {
   const QBlock();
 }
 
-/// The dark banner on top of the first content page.
+/// The green banner on top of the first content page. [tagline] is the small yellow line above the title (may be empty).
 class QBanner extends QBlock {
   final String tagline, title;
   const QBanner(this.tagline, this.title);
@@ -29,18 +36,33 @@ class QHeading extends QBlock {
 /// A green sub heading inside a section.
 class QSub extends QBlock {
   final String text;
-  const QSub(this.text);
+  final bool bold;
+  const QSub(this.text, {this.bold = true});
 }
 
 class QPara extends QBlock {
   final String text;
   final bool bold;
-  const QPara(this.text, {this.bold = false});
+  final double indent; // pt from the left edge of the text
+  const QPara(this.text, {this.bold = false, this.indent = 0});
 }
+
+/// How a list item is marked: a green dot, a green dash, a green diamond or a black round bullet.
+enum QBullet { dot, dash, diamond, disc }
+
+/// Where the marker and the text of a list start, in points from the left edge of the text.
+({double marker, double text}) bulletAt(QBullet style, int level) => switch (style) {
+      QBullet.dot => level == 0 ? (marker: 18.0, text: 36.0) : (marker: 22.0, text: 40.0),
+      QBullet.dash => (marker: 4.0, text: 12.5),
+      QBullet.diamond => (marker: 22.0, text: 37.0),
+      QBullet.disc => (marker: 3.0, text: 20.0),
+    };
 
 class QBullets extends QBlock {
   final List<String> items;
-  const QBullets(this.items);
+  final QBullet style;
+  final int level;
+  const QBullets(this.items, {this.style = QBullet.dot, this.level = 0});
 }
 
 /// Label / value rows. [minRow] is the least row height in points (room to sign).
@@ -71,15 +93,60 @@ class QBars extends QBlock {
   const QBars(this.title, this.aName, this.bName, this.labels, this.a, this.b, this.scheme);
 }
 
-/// The steps to go solar as a designed strip: a numbered circle, a title and one line of detail for each step.
-class QSteps extends QBlock {
-  final List<(String, String)> steps;
-  const QSteps(this.steps);
+/// A picture of the quotation (see [kQuoteImageAspect]), as wide as the text.
+class QImage extends QBlock {
+  final String name; // 'steps' or 'payment'
+  const QImage(this.name);
+}
+
+/// The two pictures that are part of the reference quotation: the 5 steps to go solar, and the payment chevrons.
+const Map<String, double> kQuoteImageAspect = {'steps': 1614 / 374, 'payment': 1567 / 226};
+const Map<String, String> kQuoteImageAsset = {'steps': 'assets/images/quote-steps.jpg', 'payment': 'assets/images/quote-payment-steps.jpg'};
+
+/// Text in the serif face of the energy page (Times). [left] moves the line to the right, in points.
+class QSerif extends QBlock {
+  final String text;
+  final bool bold, green, bullet, center;
+  final double size, left;
+  const QSerif(this.text, {this.bold = false, this.green = false, this.bullet = false, this.center = false, this.size = 9.5, this.left = 0});
+}
+
+/// A block that sits [left] / [right] points inside the text (the price table, the charts).
+class QInset extends QBlock {
+  final double left, right;
+  final QBlock child;
+  const QInset(this.child, {this.left = 0, this.right = 0});
 }
 
 class QGap extends QBlock {
   final double pt;
   const QGap(this.pt);
+}
+
+/// One letterhead page: its blocks, and the space left and right of its text.
+class QuotePage {
+  final List<QBlock> blocks;
+  final double sideGap;
+  const QuotePage(this.blocks, {this.sideGap = kQuoteSideGap});
+}
+
+/// Every picture and font a quotation needs, as bytes (the PDF and Word writers do not touch the asset bundle).
+class QuoteAssets {
+  final Uint8List header, footer, cover, coverProposal, steps, payment, fontRegular, fontBold;
+  const QuoteAssets({
+    required this.header,
+    required this.footer,
+    required this.cover,
+    required this.coverProposal,
+    required this.steps,
+    required this.payment,
+    required this.fontRegular,
+    required this.fontBold,
+  });
+
+  /// The cover of the full quotation says "DPR (Detailed Project Report)"; the short one says "PROPOSAL".
+  Uint8List coverFor(bool short) => short ? coverProposal : cover;
+  Uint8List imageNamed(String name) => name == 'steps' ? steps : payment;
 }
 
 // ---------------------------------------------------------------- cover page
@@ -132,128 +199,129 @@ String phoneText(String raw) {
   return ten.isEmpty ? raw.trim() : '+91 ${ten.substring(0, 5)} ${ten.substring(5)}';
 }
 
-// ---------------------------------------------------------------- the five pages
+// ---------------------------------------------------------------- the six pages
 
-String _perKwh(double v) => groupIndian(v.round());
-
-/// The 5 pages after the cover, in the order of the reference quotation. Each fact appears once: the project
-/// name, size, customer and date are on the cover; the price and the net amount in the price schedule;
-/// savings in the summary; warranties in the annexures; terms in one list; the company address in the letterhead.
-List<List<QBlock>> quotationPages(Quotation q) {
+/// The pages after the cover, in the order of the reference quotation. With [short] (the Quick Estimator) only the
+/// proposal page, the price schedule, the scope page and the closing page are returned: 4 pages, 5 with the cover.
+/// The text is the reference text word for word; only the values (names, sizes, prices, dates, charts) change.
+List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
   final p = q.i;
   final yieldDay = p.yieldPerKwDay;
-  final gstSplit = (p.gstPercent - 8.9).abs() < 0.001 ? ' - 5% on 70% + 18% on 30%' : '';
   final subsidy = q.subsidy > 0;
   final gstOn = p.gstOn;
 
-  // ---- page 2: proposal details, savings, about
-  final page2 = <QBlock>[
-    const QBanner('25 YEARS OF GENESIS POWERONICS EXCELLENCE  |  SOLAR PV PROPOSAL', 'TECHNO-COMMERCIAL PROPOSAL'),
-    const QGap(8),
+  // ---- page 2: proposal details and about Gen Solar
+  final page2 = QuotePage([
+    // the short quotation is a PROPOSAL: no "25 years" line and no "Detailed Project Report"
+    short ? const QBanner('', 'PROPOSAL') : const QBanner('25 YEARS OF GENESIS POWERONICS EXCELLENCE | SOLAR PV PROPOSAL', 'DETAILED PROJECT REPORT'),
+    const QGap(9),
     const QHeading('PROPOSAL DETAILS'),
     QKv([
       ('Consumer category and phase', '${p.consumerCategory}, ${p.phaseType}'),
       if (p.usc.isNotEmpty) ('Service connection (USC) no.', p.usc),
-      ('Estimated roof footprint', '~${groupIndian(q.roofSqFt)} sq.ft'),
+      ('Estimated roof footprint', '~${groupIndian(q.roofSqFt)} sq. Ft'),
       ('Offer valid until', '${dayMonthYear(q.validUntil)} ($kQuoteValidityDays days from the date of issue)'),
     ]),
-    const QGap(8),
-    const QHeading('EXECUTIVE SAVINGS SUMMARY'),
-    QKv([
-      ('Estimated monthly savings', '${inr(q.monthlySavings)} per month'),
-      ('Estimated payback', q.payback == null ? '-' : '${fmt1(q.payback!)} years'),
-      ('25-year savings', inr(q.est.lifetimeSaving)),
-    ]),
-    const QGap(8),
+    const QGap(9),
     const QHeading('ABOUT GEN SOLAR - GO SOLAR. GO SMART. GO GEN SOLAR.'),
+    const QSub('Go Solar. Go Smart. Go Gen Solar'),
+    const QPara('At Gen Solar, we believe clean energy should be simple, affordable, and within everyone’s reach. Our mission is to make solar power not just a choice, but the smart choice for homes and businesses everywhere. Gen Solar is powered by the strong legacy of Genesis Poweronics, a trusted name in energy solutions for over 25 years.', indent: 15),
     const QSub('A Legacy of Power, A Vision for Change'),
-    const QPara('Gen Solar is the flagship renewable energy division of Genesis Poweronics India Private Limited - an engineering powerhouse with over 25 years of leadership in reliable power electronics and 15,000+ successful installations across India.'),
+    const QPara('For more than two decades, Genesis Poweronics has delivered reliable power solutions across India. Over time, the company expanded into IT, real estate, and wellness, always guided by innovation, quality, and trust. That deep expertise in energy naturally inspired the next big step: a cleaner, brighter future. This vision gave birth to Gen Solar, a Genesis Poweronics venture dedicated to making solar energy the way forward.', indent: 15),
     const QSub('Our Solar Solutions'),
+    const QPara('We provide end-to-end solar energy systems, tailored to your needs:'),
+    const QBullets(['Expert consultation and system design', 'Quality procurement and hassle-free installation', 'Reliable after-sales service and long-term support']),
+    const QSub('Every Project Is:'),
     const QBullets([
-      'Residential Rooftop Solar (On-Grid, Hybrid and Off-Grid) tailored for PM Surya Ghar Muft Bijli Yojana.',
-      'Commercial and Industrial Solar Plants engineered for high IRR and rapid 3-4 year payback.',
-      'Group Housing Societies and Institutional Solar with MNRE RWA subsidy guidance.',
-    ]),
-    const QSub('Every Gen Solar Project Is'),
-    const QBullets([
-      'Engineered to MNRE, IEC and DISCOM standards.',
-      'Executed turnkey from design and net-metering to subsidy claim filing and ongoing O&M.',
-    ]),
-    const QSub('The Value We Deliver'),
-    const QBullets([
-      'Transparent 25-year ROI projections and an itemized Bill of Materials with zero hidden costs.',
-      'Dedicated bank loan and JanSamarth / PM Surya Ghar documentation support.',
-      'In-house manufacturing works and local O&M service engineers in Hyderabad.',
-    ]),
-  ];
+      'Built with Tier 1 global components for maximum efficiency and durability',
+      'Managed by our in-house specialists to ensure accountability and excellence',
+      'Backed by 24×7 customer support, giving you peace of mind for years to come',
+    ], level: 1),
+    const QSub('Gen Solar The Value We Deliver'),
+    const QPara('Choosing Gen Solar is not just about going green. It is also about creating a long-term financial asset. With our systems, you can:'),
+    const QBullets(['Earn over 30% ROI annually', 'Break even in just 3 to 4 years', 'Keep saving for decades ahead'], level: 1),
+    const QPara('And with our flexible financing and zero-cost EMI options, solar becomes affordable from day one.'),
+    const QSub('Gen Solar Smart Technology, Better Service'),
+    const QPara('Our solar systems come with intelligent monitoring tools so you can track your energy generation, usage, and savings in real time. With the upcoming Gen Solar mobile app, you will have full control of your system anytime, anywhere. We are also backed by a pan-India service network, with issues typically resolved within 24 to 48 hours, because your peace of mind matters to us.', indent: 15),
+    const QSub('Our Mission'),
+    const QPara("To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support.", indent: 15),
+    const QSub('Our Vision'),
+    const QPara('To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance.', indent: 15),
+  ]);
 
-  // ---- page 3: mission, price, terms, modules
-  final page3 = <QBlock>[
-    const QHeading('MISSION, VISION AND STEPS TO GO SOLAR'),
-    const QPara("Our Mission: To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support."),
-    const QPara("Our Vision: To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance."),
-    const QSub('5 Steps to Go Solar'),
-    const QSteps([
-      ('Instant Estimate', 'Site survey, then size, cost and savings worked out for you'),
-      ('Confirm Order', 'Accept the proposal and place the order'),
-      ('Approve Proposal and DISCOM', 'Design sign-off, DISCOM feasibility and net-metering application'),
-      ('Track Installation', 'Material dispatch, installation and commissioning, step by step'),
-      ('Monitor Live Performance', 'Live generation and O&M alerts in the Gen Solar app'),
-    ]),
-    const QGap(6),
-    const QHeading('COMMERCIAL PRICE SCHEDULE (INR)'),
+  // ---- the price schedule (page 3 of the full quotation; the whole of page 3 of the short one)
+  final priceHeading = const QHeading('COMMERCIAL PRICE SCHEDULE (INR)');
+  final priceTable = QInset(
     QTable(
       const ['Description', 'Amount (INR)'],
       [
+        ['System Size', '${trimNum(q.capacityKwp)} KW'],
         ['Basic system price (supply, installation and commissioning)', inr(q.basicCost)],
-        if (gstOn) ['Composite GST (${trimNum(p.gstPercent)}%$gstSplit)', '+ ${inr(q.gstAmount)}'],
+        if (gstOn) ['Composite GST (${trimNum(p.gstPercent)}%)', '+ ${inr(q.gstAmount)}'],
         [gstOn ? 'Total contract value (inclusive of GST)' : 'Total contract value (excluding GST)', inr(q.grossCost)],
         ['Less: PM Surya Ghar central subsidy (direct DBT to customer)', subsidy ? '- ${inr(q.subsidy)}' : 'Not Applicable'],
         ['EFFECTIVE NET CUSTOMER INVESTMENT', inr(q.netPayable)],
       ],
       const [5, 2],
-      boldRows: {gstOn ? 2 : 1},
-      barRow: gstOn ? 4 : 3,
+      boldRows: {gstOn ? 3 : 2},
+      barRow: gstOn ? 5 : 4,
       rightCols: const {1},
     ),
-    const QGap(4),
+    left: 75,
+    right: 75,
+  );
+
+  final taxText = !gstOn
+      ? 'Taxes: GST is not included in this price. It is charged extra at the rate in force on the invoicing date (5% on 70% of the project value and 18% on 30% of the project value, about 8.9% in all). Any statutory revisions or new taxes/duties at the time of dispatch will be extra.'
+      : ((p.gstPercent - 8.9).abs() < 0.001
+          ? 'Taxes: GST will be charged as per applicable norms – 5% on 70% of the project value (inverter & panels) and 18% on 30% of the project value (other components/services), resulting in an effective rate of ~8.9%. Any statutory revisions or new taxes/duties at the time of dispatch will be extra.'
+          : 'Taxes: GST will be charged as per applicable norms, at ${trimNum(p.gstPercent)}% of the project value. Any statutory revisions or new taxes/duties at the time of dispatch will be extra.');
+
+  final page3 = QuotePage([
+    const QSub('STEPS TO GO SOLAR'),
+    const QImage('steps'),
+    const QGap(12),
+    priceHeading,
+    priceTable,
+    const QGap(5),
     const QSub('Important Pricing and PM Surya Ghar Subsidy Notes'),
-    QBullets([
-      if (!gstOn) 'GST is not included in this price. It is charged extra at the rate in force on the invoicing date.',
+    const QBullets([
       'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above); RWA society: Rs. 18,000 per kW.',
       'The subsidy is credited directly to the customer bank account by DBT after the DISCOM commissioning inspection.',
-    ]),
-    const QGap(4),
-    const QHeading('COMMERCIAL TERMS, BANK DETAILS AND CONDITIONS'),
-    const QBullets([
-      'Strictly no cash payments: remit by NEFT / RTGS / IMPS / cheque favouring GENESIS POWERONICS INDIA PRIVATE LIMITED.',
-      'Order cancellation: 10% of the order value is forfeited if the order is cancelled after engineering sign-off or dispatch initiation.',
-      'Statutory tax revisions by the Government of India apply as prevailing on the invoicing date.',
-      'Installation workmanship: 1-year comprehensive installation and commissioning workmanship guarantee by Genesis Poweronics India Pvt. Ltd. Warranties of the modules, inverter and structure are in Annexures A, B and C.',
-      'Force majeure and jurisdiction: delivery timelines exclude force majeure or DISCOM policy delays. All disputes are subject to Hyderabad, Telangana jurisdiction.',
-    ]),
-    const QGap(4),
+    ], style: QBullet.dash),
+    const QGap(3),
+    const QHeading('TERMS & CONDITIONS'),
+    QBullets([
+      taxText,
+      "In the event of order cancellation 10% of order value shall be forfeited. No CASH transaction is allowed. If paid in CASH, the company shall not hold the responsibility for the non-credit of the amount in the company's account.",
+      'Note: Purchase Order to be released on our Works Address: M/s. Genesis Poweronics India Pvt. Ltd., Plot No.21 & 22, Phase -IV, IDA, Jeedimetla, Hyderabad.',
+    ], style: QBullet.diamond),
+    const QPara('Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK', indent: 5),
+    const QGap(24),
     const QHeading('ANNEXURE A - SOLAR PV MODULES'),
     QKv([
-      ('Manufacturer / make', 'PREMIER / WAAREE (Tier-1 MNRE ALMM approved)'),
-      ('Quantity and rating', '${p.panelCount} panels x ${p.panelWp} Wp ${p.moduleStandard} bifacial'),
+      ('Manufacturer / make', 'WAAREE'),
+      ('Rated WP', '${p.panelWp} Wp ${p.moduleStandard} bifacial'),
+      ('Quantity', '${p.panelCount}'),
       ('Product warranty', '12 years manufacturer warranty'),
       ('Performance warranty', '30 years linear output (<=2% in year 1, <0.45% per year thereafter)'),
     ]),
-  ];
+  ]);
+  // the short quotation keeps only the price schedule of this page
+  final page3Short = QuotePage([priceHeading, priceTable]);
 
   // ---- page 4: inverter, structure, bill of materials
-  final page4 = <QBlock>[
+  final page4 = QuotePage([
     const QHeading('ANNEXURE B - SOLAR INVERTER DETAILS'),
     QKv([
       ('Manufacturer / make', 'Polycab'),
       ('Quantity', '1 unit'),
       ('AC capacity rating', '${q.inverterKw} kW (${p.systemType})'),
       ('Phase', p.phaseType),
-      ('Monitoring', 'Wi-Fi / 4G live cloud monitoring app'),
+      ('Monitoring', 'Wi-Fi cloud monitoring app'),
       ('Warranty', '8 years standard manufacturer warranty'),
     ]),
-    const QGap(8),
+    const QGap(34),
     const QHeading('ANNEXURE C - MODULE MOUNTING STRUCTURE (MMS)'),
     const QKv([
       ('Structure type', 'Flat roof - regular (6x8 south-north elevated)'),
@@ -263,7 +331,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
       ('Material', 'Hot-dip galvanized iron (HDGI) structure'),
       ('Structural warranty', '5 years warranty'),
     ]),
-    const QGap(8),
+    const QGap(40),
     const QHeading('BILL OF MATERIALS (BOM) - BALANCE OF SYSTEM'),
     const QPara('The modules, the inverter and the mounting structure are described in Annexures A, B and C.'),
     QTable(
@@ -273,47 +341,58 @@ List<List<QBlock>> quotationPages(Quotation q) {
       ],
       const [1, 3, 7, 2, 3.3],
     ),
-  ];
+  ]);
 
-  // ---- page 5: energy, charts, payment
-  final page5 = <QBlock>[
-    const QHeading('ESTIMATED ENERGY GENERATION AND CHARTS'),
-    QKv([
-      ('Benchmark generation', '~${trimNum(yieldDay)} units / kW / day (~${trimNum(yieldDay * 30)} units / kW / month)'),
-      ('Site yield (daily / monthly)', '${trimNum(double.parse(q.dailyGen.toStringAsFixed(1)))} kWh / day  |  ${_perKwh(q.monthlyGen)} kWh / month'),
-      ('Estimated annual output', '${_perKwh(q.annualGen)} kWh / year'),
-    ]),
-    const QGap(8),
-    QBars(
-      'Month-wise electricity usage vs. estimated solar generation (kWh)',
-      'Grid usage (kWh)',
-      'Solar generation (kWh)',
-      [for (final m in q.monthly) m.label],
-      [for (final m in q.monthly) m.usageKwh],
-      [for (final m in q.monthly) m.solarKwh],
-      QBarScheme.usageSolar,
+  // ---- page 5: energy generation, the two charts, payment terms (wider than the other pages, as in the reference)
+  const chartIn = 10.0;
+  final page5 = QuotePage([
+    const QSerif('Estimated Energy Generation', green: true, size: 10),
+    const QGap(5),
+    const QSerif('Key Energy Generation Estimates', bold: true, left: 11),
+    const QGap(5),
+    const QSerif('The provided text gives the following estimates based on a generation factor:', left: 16),
+    const QGap(3),
+    QSerif('Average Daily Generation per KW: ≈${trimNum(yieldDay)} units (kWh)', bullet: true, left: 62),
+    const QGap(3),
+    QSerif('Average Monthly Generation per KW: ≈${trimNum(yieldDay * 30)} units (kWh)', bullet: true, left: 62),
+    const QGap(4),
+    QInset(
+      QBars(
+        'Month-wise electricity usage vs. estimated solar generation (kWh)',
+        'Grid usage (kWh)',
+        'Solar generation (kWh)',
+        [for (final m in q.monthly) m.label],
+        [for (final m in q.monthly) m.usageKwh],
+        [for (final m in q.monthly) m.solarKwh],
+        QBarScheme.usageSolar,
+      ),
+      left: chartIn,
+      right: chartIn - 1,
     ),
-    const QGap(10),
-    QBars(
-      'Year-wise solar generation vs. annual grid usage (years 1-25)',
-      'Solar generation (kWh)',
-      'Annual grid usage (kWh)',
-      [for (final y in q.yearly) 'Y${y.year}'],
-      [for (final y in q.yearly) y.solarKwh],
-      [for (final y in q.yearly) y.usageKwh],
-      QBarScheme.solarUsage,
+    const QGap(12),
+    QInset(
+      QBars(
+        'Year-wise solar generation vs. annual grid usage (years 1-25)',
+        'Solar generation (kWh)',
+        'Annual grid usage (kWh)',
+        [for (final y in q.yearly) 'Y${y.year}'],
+        [for (final y in q.yearly) y.solarKwh],
+        [for (final y in q.yearly) y.usageKwh],
+        QBarScheme.solarUsage,
+      ),
+      left: chartIn,
+      right: chartIn - 1,
     ),
-    const QGap(10),
-    const QHeading('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE'),
-    QKv([
-      for (final s in q.stages) ('${s.stage} - ${s.pct}%', '${inr(s.amount)} - ${s.description.toLowerCase()}'),
-      ('Execution timeline', '15 to 21 working days from order confirmation, subject to DISCOM approvals'),
-    ]),
-  ];
+    const QGap(14),
+    const QInset(QHeading('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE'), left: chartIn, right: chartIn - 1),
+    const QGap(5),
+    const QInset(QImage('payment'), left: chartIn, right: chartIn - 1),
+    const QGap(22),
+    const QSerif('Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.', center: true, size: 8),
+  ], sideGap: kEnergySideGap);
 
-  // ---- page 6: scope, contact, signatures
-  final who = p.preparedBy.trim().isEmpty ? 'Gen Solar sales team' : '${p.preparedBy.trim()}${p.preparedByRole.trim().isEmpty ? '' : ' (${p.preparedByRole.trim()})'}';
-  final page6 = <QBlock>[
+  // ---- page 6: scope of work, warranty
+  final page6 = QuotePage([
     const QHeading('SCOPE OF WORK'),
     const QSub('A. Handled by Gen Solar (Turnkey EPC)'),
     const QBullets([
@@ -326,7 +405,7 @@ List<List<QBlock>> quotationPages(Quotation q) {
       'Testing, commissioning, synchronization with the utility grid and mobile monitoring app handover.',
       'PM Surya Ghar Muft Bijli Yojana National Portal registration, inspection upload and subsidy claim filing (for eligible DCR systems).',
       'Post-commissioning user orientation, as-built documentation and scheduled O&M support.',
-    ]),
+    ], style: QBullet.dash),
     const QSub('B. Handled by Client'),
     const QBullets([
       'Providing clear, obstruction-free rooftop access, ladder / stairway entry and safe material storage during execution.',
@@ -335,22 +414,58 @@ List<List<QBlock>> quotationPages(Quotation q) {
       'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and bank details for the DISCOM and the PM Surya Ghar portal.',
       'Paying statutory DISCOM application, net-meter cost or load enhancement charges (where billed directly by the DISCOM to the consumer).',
       'Providing active home Wi-Fi / internet connectivity near the inverter location for continuous cloud monitoring.',
-    ]),
-    const QGap(4),
+    ], style: QBullet.dash),
+    const QSub('TERMS & CONDITIONS'),
+    const QSub('Warranty Details', bold: false),
+    const QPara('Solar PV Modules:'),
+    const QBullets([
+      '5 years for material.',
+      '10 years limited warranty of 90% power output.',
+      '25 years limited linear performance warranty of 80% power output.',
+    ], level: 1),
+    const QBullets([
+      "Inverter: 8 years manufacturer's warranty.",
+      'BOM Materials: 1 year warranty.',
+      'Workmanship: 2 years installation warranty by Gen Solar.',
+      'Warranty begins from the date of commissioning.',
+      'Damage due to misuse, poor maintenance, abnormal service, or unauthorized tampering.',
+      'Electrical faults arising from local grid issues.',
+      'Exposure to abnormal environmental conditions (acid rain, unprecedented heavy winds, floods, etc.).',
+      'Provide site access and ensure readiness before project commencement.',
+      'Carry out civil works if required (trenching, foundations, fencing, drainage, etc.).',
+      'Provide internet connectivity at the inverter location for monitoring.',
+      'Ensure regular cleaning of solar panels for optimum performance.',
+      'Support with permits, approvals, and statutory clearances.',
+    ], style: QBullet.disc),
+  ]);
+
+  // ---- page 7: the rest of the terms, site pictures, contact and signatures
+  final who = p.preparedBy.trim().isEmpty ? 'Gen Solar sales team' : '${p.preparedBy.trim()}${p.preparedByRole.trim().isEmpty ? '' : ' (${p.preparedByRole.trim()})'}';
+  final page7 = QuotePage([
+    const QGap(8),
+    const QBullets([
+      'Project commissioning dates may vary as per state-wise net-metering policy.',
+      'Client shall provide Road Permit directly to the material vendor, if applicable.',
+      'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
+      'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission',
+    ], style: QBullet.disc),
+    const QGap(12),
+    const QSub('ADD SITE IMAGE BEFORE & AFTER', bold: false),
+    const QGap(262),
     const QHeading('CONTACT AND NEXT STEPS'),
     QKv([
       ('Project representative', who),
       if (p.preparedByMobile.trim().isNotEmpty) ('Mobile number', phoneText(p.preparedByMobile)),
       ('Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'),
     ]),
-    const QGap(10),
+    const QGap(18),
     const QKv([
       ('For GENESIS POWERONICS INDIA PVT. LTD.', 'Authorized signatory - signature and stamp'),
       ('Client acceptance and approval', 'Signature and date: ______________________'),
     ], minRow: 40),
-  ];
+  ]);
 
-  return [page2, page3, page4, page5, page6];
+  return short ? [page2, page3Short, page6, page7] : [page2, page3, page4, page5, page6, page7];
 }
 
 /// Axis for a bar chart: four equal steps with round numbers, the top at least [max].

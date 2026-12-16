@@ -5,19 +5,20 @@ import '../core/quotation.dart';
 import '../export/quotation_content.dart';
 import 'theme.dart';
 
-/// Preview of the quotation before it is downloaded: the 6 pages of the PDF, or of the Word file.
+/// Preview of the quotation before it is downloaded: the 7 pages of the PDF, or of the Word file (the 5 pages of the short
+/// proposal of the Quick Estimator with [short]).
 ///
 /// The pages are drawn from the same blocks ([coverOf] and [quotationPages]) that the PDF and Word writers use,
 /// on an A4 sheet of 595 x 842 points, so the words, numbers, colours and the order are what the files carry.
 /// Fine spacing can differ a little from what a PDF viewer or Word shows.
-Future<void> showQuotationPreview(BuildContext context, Quotation q, {bool word = false}) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => QuotationPreviewPage(quotation: q, initialWord: word)));
+Future<void> showQuotationPreview(BuildContext context, Quotation q, {bool word = false, bool short = false}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => QuotationPreviewPage(quotation: q, initialWord: word, short: short)));
 
-const double _pageW = 595.28, _pageH = 841.89, _sideGap = 28;
-const double _contentW = _pageW - 2 * _sideGap;
+const double _pageW = 595.28, _pageH = 841.89;
+/// The font of the reference quotation is Calibri; Carlito has the same letter widths.
+const String _font = 'Carlito';
 
 const _green = Color(0xFF000000 | kQuoteGreen);
-const _mint = Color(0xFFE6F2EE);
 const _navy = Color(0xFF0F2942);
 const _gold = Color(0xFFFBBF24);
 const _slate = Color(0xFF334155);
@@ -29,7 +30,8 @@ const _grid = Color(0xFFE2E8F0);
 class QuotationPreviewPage extends StatefulWidget {
   final Quotation quotation;
   final bool initialWord;
-  const QuotationPreviewPage({super.key, required this.quotation, this.initialWord = false});
+  final bool short;
+  const QuotationPreviewPage({super.key, required this.quotation, this.initialWord = false, this.short = false});
   @override
   State<QuotationPreviewPage> createState() => _QuotationPreviewPageState();
 }
@@ -40,7 +42,7 @@ class _QuotationPreviewPageState extends State<QuotationPreviewPage> {
   @override
   Widget build(BuildContext context) {
     final q = widget.quotation;
-    final pages = quotationPages(q);
+    final pages = quotationPages(q, short: widget.short);
     final total = pages.length + 1;
     return Scaffold(
       backgroundColor: C.bg,
@@ -77,9 +79,9 @@ class _QuotationPreviewPageState extends State<QuotationPreviewPage> {
             key: ValueKey('preview-list-$word'),
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
             children: [
-              _Paper(number: 1, total: total, child: _Cover(cover: coverOf(q))),
+              _Paper(number: 1, total: total, child: _Cover(cover: coverOf(q), short: widget.short)),
               for (var i = 0; i < pages.length; i++)
-                _Paper(number: i + 2, total: total, child: _LetterheadPage(quotation: q, number: i + 2, total: total, blocks: pages[i], word: word)),
+                _Paper(number: i + 2, total: total, child: _LetterheadPage(quotation: q, number: i + 2, total: total, page: pages[i], word: word)),
             ],
           ),
         ),
@@ -115,7 +117,7 @@ class _Paper extends StatelessWidget {
                 child: ClipRect(
                   child: FittedBox(
                     fit: BoxFit.fill,
-                    child: SizedBox(width: _pageW, height: _pageH, child: DefaultTextStyle(style: const TextStyle(color: _slate, fontSize: 8.7, decoration: TextDecoration.none), child: child)),
+                    child: SizedBox(width: _pageW, height: _pageH, child: DefaultTextStyle(style: const TextStyle(fontFamily: _font, color: _slate, fontSize: 9, decoration: TextDecoration.none), child: child)),
                   ),
                 ),
               ),
@@ -134,14 +136,15 @@ class _Paper extends StatelessWidget {
 
 class _Cover extends StatelessWidget {
   final QuoteCover cover;
-  const _Cover({required this.cover});
+  final bool short;
+  const _Cover({required this.cover, required this.short});
 
   @override
   Widget build(BuildContext context) {
     const k = _pageW / kCoverPx; // points per pixel of the cover picture
     TextStyle mono(double size) => TextStyle(fontFamily: 'Courier New', fontFamilyFallback: const ['Courier', 'monospace'], fontWeight: FontWeight.w800, fontSize: size, height: 1, color: Colors.black);
     return Stack(children: [
-      Positioned.fill(child: Image.asset('assets/images/gensolar-cover.jpg', fit: BoxFit.fill, errorBuilder: (_, __, ___) => const ColoredBox(color: _green))),
+      Positioned.fill(child: Image.asset(short ? 'assets/images/gensolar-cover-proposal.jpg' : 'assets/images/gensolar-cover.jpg', fit: BoxFit.fill, errorBuilder: (_, __, ___) => const ColoredBox(color: _green))),
       for (var i = 0; i < cover.rows.length; i++) ...[
         Positioned(left: kCoverLabelX * k, top: kCoverRowY[i] * k, child: Text(cover.rows[i].$1, style: mono(12))),
         Positioned(
@@ -169,14 +172,14 @@ class _Cover extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------- pages 2 to 6
+// ---------------------------------------------------------------- the pages after the cover
 
 class _LetterheadPage extends StatelessWidget {
   final Quotation quotation;
   final int number, total;
-  final List<QBlock> blocks;
+  final QuotePage page;
   final bool word;
-  const _LetterheadPage({required this.quotation, required this.number, required this.total, required this.blocks, required this.word});
+  const _LetterheadPage({required this.quotation, required this.number, required this.total, required this.page, required this.word});
 
   @override
   Widget build(BuildContext context) {
@@ -184,11 +187,11 @@ class _LetterheadPage extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Image.asset('assets/images/gensolar-lh-header.png', width: _pageW, fit: BoxFit.fitWidth, errorBuilder: (_, __, ___) => const SizedBox(height: 49)),
       Padding(
-        padding: const EdgeInsets.fromLTRB(_sideGap, 4, _sideGap, 6),
+        padding: const EdgeInsets.fromLTRB(kQuoteSideGap, 4, kQuoteSideGap, 6),
         child: Text(
           '${ref.isEmpty ? '' : 'Ref: $ref  |  '}Page $number of $total',
           textAlign: TextAlign.right,
-          style: const TextStyle(fontSize: 7.6, color: _muted),
+          style: const TextStyle(fontSize: 7.5, color: _muted),
         ),
       ),
       Expanded(
@@ -200,8 +203,8 @@ class _LetterheadPage extends StatelessWidget {
             child: SizedBox(
               width: _pageW,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: _sideGap),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in blocks) _block(b, word)]),
+                padding: EdgeInsets.fromLTRB(page.sideGap, 11, page.sideGap, 0),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in page.blocks) _block(b, word, _pageW - 2 * page.sideGap)]),
               ),
             ),
           ),
@@ -213,18 +216,17 @@ class _LetterheadPage extends StatelessWidget {
   }
 }
 
-Widget _t(String s, {double size = 8.7, FontWeight? weight, Color color = _slate, TextAlign? align, double height = 1.32}) =>
+Widget _t(String s, {double size = 9, FontWeight? weight, Color color = _slate, TextAlign? align, double height = 1.2}) =>
     Text(s, textAlign: align, style: TextStyle(fontSize: size, fontWeight: weight, color: color, height: height));
 
-Widget _block(QBlock b, bool word) {
+Widget _block(QBlock b, bool word, double width) {
   if (b is QBanner) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
-      decoration: BoxDecoration(color: _green, borderRadius: BorderRadius.circular(word ? 0 : 4)),
+      padding: EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 3 : 2.5, 4, 3),
+      color: _green,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _t(b.tagline, size: 7.6, weight: FontWeight.bold, color: _gold),
-        const SizedBox(height: 5),
-        _t(b.title, size: 17, weight: FontWeight.bold, color: Colors.white, height: 1.15),
+        if (b.tagline.isNotEmpty) _t(b.tagline, size: 7.5, weight: FontWeight.bold, color: _gold),
+        _t(b.title, size: 17.4, weight: FontWeight.bold, color: Colors.white, height: 1.15),
       ]),
     );
   }
@@ -233,44 +235,82 @@ Widget _block(QBlock b, bool word) {
       padding: const EdgeInsets.only(bottom: 4),
       child: Container(
         key: const ValueKey('preview-heading'),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 3.6, vertical: 0.9),
         decoration: const BoxDecoration(color: _green),
-        child: _t(b.text, size: 9.4, weight: FontWeight.bold, color: Colors.white, height: 1.15),
+        child: _t(b.text, size: 9.5, weight: FontWeight.bold, color: Colors.white, height: 1.2),
       ),
     );
   }
-  if (b is QSub) return Padding(padding: const EdgeInsets.only(top: 5, bottom: 3), child: _t(b.text, size: 9.2, weight: FontWeight.bold, color: _green));
-  if (b is QPara) return Padding(padding: const EdgeInsets.only(bottom: 4), child: _t(b.text, weight: b.bold ? FontWeight.bold : null));
-  if (b is QBullets) return _bullets(b.items);
+  if (b is QSub) return Padding(padding: const EdgeInsets.only(left: 4, bottom: 3), child: _t(b.text, weight: b.bold ? FontWeight.bold : null, color: _green));
+  if (b is QPara) return Padding(padding: EdgeInsets.only(left: b.indent, bottom: 3.3), child: _t(b.text, weight: b.bold ? FontWeight.bold : null));
+  if (b is QBullets) return _bullets(b);
   if (b is QKv) return Padding(padding: const EdgeInsets.only(bottom: 2), child: _kv(b));
   if (b is QTable) return Padding(padding: const EdgeInsets.only(bottom: 2), child: _table(b));
-  if (b is QSteps) return Padding(padding: const EdgeInsets.only(bottom: 2), child: word ? _stepsTable(b) : _stepsCircles(b));
-  if (b is QBars) return _bars(b);
+  if (b is QBars) return _bars(b, width);
+  if (b is QImage) {
+    return Image.asset(
+      kQuoteImageAsset[b.name] ?? '',
+      key: ValueKey('preview-image-${b.name}'),
+      width: width,
+      height: width / (kQuoteImageAspect[b.name] ?? 4),
+      fit: BoxFit.fill,
+      errorBuilder: (_, __, ___) => SizedBox(width: width, height: width / (kQuoteImageAspect[b.name] ?? 4), child: const ColoredBox(color: _light)),
+    );
+  }
+  if (b is QSerif) {
+    final style = TextStyle(fontFamily: 'Times New Roman', fontFamilyFallback: const ['Times', 'Liberation Serif', 'serif'], fontSize: b.size, fontWeight: b.bold ? FontWeight.bold : null, color: b.green ? _green : Colors.black, height: 1.2);
+    final text = Text(b.text, textAlign: b.center ? TextAlign.center : null, style: style);
+    return Padding(
+      padding: EdgeInsets.only(left: b.left),
+      child: b.bullet ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 18, child: Text('•', style: style)), Expanded(child: text)]) : text,
+    );
+  }
+  if (b is QInset) return Padding(padding: EdgeInsets.only(left: b.left, right: b.right), child: _block(b.child, word, width - b.left - b.right));
   if (b is QGap) return SizedBox(height: b.pt);
   return const SizedBox.shrink();
 }
 
-Widget _bullets(List<String> items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final s in items)
+Widget _marker(QBullet style) {
+  switch (style) {
+    case QBullet.dot:
+      return Padding(padding: const EdgeInsets.only(top: 3.6), child: Container(width: 3.6, height: 3.6, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle)));
+    case QBullet.disc:
+      return Padding(padding: const EdgeInsets.only(top: 3.4), child: Container(width: 4.2, height: 4.2, decoration: const BoxDecoration(color: Color(0xFF1F2937), shape: BoxShape.circle)));
+    case QBullet.diamond:
+      return Padding(padding: const EdgeInsets.only(top: 4.2), child: Transform.rotate(angle: math.pi / 4, child: Container(width: 3.4, height: 3.4, color: _green)));
+    case QBullet.dash:
+      return _t('-', weight: FontWeight.bold, color: _green);
+  }
+}
+
+Widget _bullets(QBullets b) {
+  final at = bulletAt(b.style, b.level);
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 1.6),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final s in b.items)
         Padding(
-          padding: const EdgeInsets.only(bottom: 3.6),
+          padding: const EdgeInsets.only(bottom: 1.7),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(padding: const EdgeInsets.only(top: 3.6, right: 6, left: 2), child: Container(width: 3.2, height: 3.2, color: _green)),
+            SizedBox(width: at.marker),
+            SizedBox(width: at.text - at.marker, child: _marker(b.style)),
             Expanded(child: _t(s)),
           ]),
         ),
-    ]);
+    ]),
+  );
+}
 
 Widget _cell(String s, {bool head = false, bool bold = false, Color? color, TextAlign? align, double minH = 0, Color? fill, bool left = false}) => Container(
       color: fill,
       constraints: minH > 0 ? BoxConstraints(minHeight: minH) : null,
       alignment: minH > 0 ? Alignment.centerLeft : null,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4.2),
-      child: _t(s, size: 8.4, weight: (head || bold || left) ? FontWeight.bold : null, color: color ?? (left ? _navy : _slate), align: align, height: 1.2),
+      padding: const EdgeInsets.symmetric(horizontal: 3.6, vertical: 2.8),
+      child: _t(s, size: 8.5, weight: (head || bold || left) ? FontWeight.bold : null, color: color ?? (left ? _navy : _slate), align: align),
     );
 
 Widget _kv(QKv b) => Table(
-      border: TableBorder.all(color: _border, width: .6),
+      border: TableBorder.all(color: _border, width: .5),
       columnWidths: const {0: FlexColumnWidth(2.3), 1: FlexColumnWidth(5)},
       defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
       children: [
@@ -279,7 +319,7 @@ Widget _kv(QKv b) => Table(
     );
 
 Widget _table(QTable b) => Table(
-      border: TableBorder.all(color: _border, width: .6),
+      border: TableBorder.all(color: _border, width: .5),
       columnWidths: {for (var i = 0; i < b.shares.length; i++) i: FlexColumnWidth(b.shares[i])},
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
@@ -305,82 +345,6 @@ Widget _table(QTable b) => Table(
       ],
     );
 
-// ---- the five steps
-
-Widget _stepsCircles(QSteps b) {
-  final n = b.steps.length;
-  const w = _contentW - 20;
-  final slot = w / n;
-  return Container(
-    key: const ValueKey('preview-steps'),
-    padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
-    decoration: BoxDecoration(color: _mint, border: Border.all(color: _green, width: .6), borderRadius: BorderRadius.circular(6)),
-    child: Column(children: [
-      SizedBox(
-        height: 24,
-        child: Stack(children: [
-          Positioned(left: slot / 2, right: slot / 2, top: 11.4, child: Container(height: 1.2, color: _green)),
-          Row(children: [
-            for (var i = 0; i < n; i++)
-              Expanded(
-                child: Center(
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: _green, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.6)),
-                    child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold, height: 1)),
-                  ),
-                ),
-              ),
-          ]),
-        ]),
-      ),
-      const SizedBox(height: 5),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final st in b.steps)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Column(children: [
-                _t(st.$1, size: 7.9, weight: FontWeight.bold, color: _green, align: TextAlign.center, height: 1.15),
-                const SizedBox(height: 2.4),
-                _t(st.$2, size: 6.9, align: TextAlign.center, height: 1.2),
-              ]),
-            ),
-          ),
-      ]),
-    ]),
-  );
-}
-
-/// The Word file draws the steps as a three-row table: STEP n on a green head, then the title and the detail.
-Widget _stepsTable(QSteps b) {
-  const edge = BorderSide(color: Colors.white, width: .6);
-  return Table(
-    key: const ValueKey('preview-steps'),
-    border: const TableBorder(left: edge, right: edge, top: edge, bottom: edge, verticalInside: edge),
-    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-    children: [
-      TableRow(
-        decoration: const BoxDecoration(color: _green),
-        children: [for (var i = 0; i < b.steps.length; i++) _cell('STEP ${i + 1}', head: true, color: Colors.white, align: TextAlign.center)],
-      ),
-      TableRow(
-        decoration: const BoxDecoration(color: _mint),
-        children: [for (final st in b.steps) _cell(st.$1, bold: true, color: _green, align: TextAlign.center)],
-      ),
-      TableRow(
-        decoration: const BoxDecoration(color: _mint),
-        children: [
-          for (final st in b.steps)
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4), child: _t(st.$2, size: 7, color: _muted, align: TextAlign.center, height: 1.2)),
-        ],
-      ),
-    ],
-  );
-}
-
 // ---- charts
 
 Widget _legend(Color c, String name) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -389,14 +353,14 @@ Widget _legend(Color c, String name) => Row(mainAxisSize: MainAxisSize.min, chil
       Text(name, style: const TextStyle(fontSize: 7.4, color: _muted)),
     ]);
 
-Widget _bars(QBars b) {
+Widget _bars(QBars b, double width) {
   final colA = b.scheme == QBarScheme.usageSolar ? const Color(0xFF94A3B8) : const Color(0xFF2563EB);
   final colB = b.scheme == QBarScheme.usageSolar ? const Color(0xFF16A34A) : const Color(0xFFF59E0B);
   final axis = chartAxis([...b.a, ...b.b].fold<double>(0, math.max));
   final n = b.labels.length;
   final isYears = n > 14;
   const chartH = 128.0, labelW = 36.0, xLabelH = 10.0;
-  const plotW = _contentW - labelW - 14;
+  final plotW = width - labelW - 14;
   final slot = plotW / math.max(1, n);
   final bw = math.min(slot * 0.36, isYears ? 6.0 : 12.0);
   final ticks = [for (var i = 4; i >= 0; i--) groupIndian(axis.step * i)];
