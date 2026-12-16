@@ -65,7 +65,8 @@ class QBullets extends QBlock {
   final QBullet style;
   final int level;
   final double gap; // space between two items (pt)
-  const QBullets(this.items, {this.style = QBullet.dot, this.level = 0, this.gap = 1.7});
+  final double top; // extra space above the list (pt)
+  const QBullets(this.items, {this.style = QBullet.dot, this.level = 0, this.gap = 1.7, this.top = 0});
 }
 
 /// Label / value rows. [minRow] is the least row height in points (room to sign).
@@ -219,7 +220,7 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
   final page2 = QuotePage([
     // the short quotation is a PROPOSAL: no "25 years" line and no "Detailed Project Report"
     short ? const QBanner('', 'PROPOSAL') : const QBanner('25 YEARS OF GENESIS POWERONICS EXCELLENCE | SOLAR PV PROPOSAL', 'DETAILED PROJECT REPORT'),
-    const QGap(9),
+    const QGap(14.5),
     const QHeading('PROPOSAL DETAILS'),
     QKv([
       ('Consumer category and phase', '${p.consumerCategory}, ${p.phaseType}'),
@@ -227,7 +228,7 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       ('Estimated roof footprint', '~${groupIndian(q.roofSqFt)} sq. Ft'),
       ('Offer valid until', '${dayMonthYear(q.validUntil)} ($kQuoteValidityDays days from the date of issue)'),
     ]),
-    const QGap(9),
+    const QGap(7),
     const QHeading('ABOUT GEN SOLAR - GO SOLAR. GO SMART. GO GEN SOLAR.'),
     const QSub('Go Solar. Go Smart. Go Gen Solar'),
     const QPara('At Gen Solar, we believe clean energy should be simple, affordable, and within everyone’s reach. Our mission is to make solar power not just a choice, but the smart choice for homes and businesses everywhere. Gen Solar is powered by the strong legacy of Genesis Poweronics, a trusted name in energy solutions for over 25 years.', indent: 15),
@@ -235,16 +236,16 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
     const QPara('For more than two decades, Genesis Poweronics has delivered reliable power solutions across India. Over time, the company expanded into IT, real estate, and wellness, always guided by innovation, quality, and trust. That deep expertise in energy naturally inspired the next big step: a cleaner, brighter future. This vision gave birth to Gen Solar, a Genesis Poweronics venture dedicated to making solar energy the way forward.', indent: 15),
     const QSub('Our Solar Solutions'),
     const QPara('We provide end-to-end solar energy systems, tailored to your needs:'),
-    const QBullets(['Expert consultation and system design', 'Quality procurement and hassle-free installation', 'Reliable after-sales service and long-term support']),
+    const QBullets(['Expert consultation and system design', 'Quality procurement and hassle-free installation', 'Reliable after-sales service and long-term support'], top: 1.8),
     const QSub('Every Project Is:'),
     const QBullets([
       'Built with Tier 1 global components for maximum efficiency and durability',
       'Managed by our in-house specialists to ensure accountability and excellence',
       'Backed by 24×7 customer support, giving you peace of mind for years to come',
-    ], level: 1),
+    ], level: 1, top: 1.8),
     const QSub('Gen Solar The Value We Deliver'),
     const QPara('Choosing Gen Solar is not just about going green. It is also about creating a long-term financial asset. With our systems, you can:'),
-    const QBullets(['Earn over 30% ROI annually', 'Break even in just 3 to 4 years', 'Keep saving for decades ahead'], level: 1),
+    const QBullets(['Earn over 30% ROI annually', 'Break even in just 3 to 4 years', 'Keep saving for decades ahead'], level: 1, top: 1.8),
     const QPara('And with our flexible financing and zero-cost EMI options, solar becomes affordable from day one.'),
     const QSub('Gen Solar Smart Technology, Better Service'),
     const QPara('Our solar systems come with intelligent monitoring tools so you can track your energy generation, usage, and savings in real time. With the upcoming Gen Solar mobile app, you will have full control of your system anytime, anywhere. We are also backed by a pan-India service network, with issues typically resolved within 24 to 48 hours, because your peace of mind matters to us.', indent: 15),
@@ -285,8 +286,9 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
   final page3 = QuotePage([
     const QGap(17),
     const QSub('STEPS TO GO SOLAR'),
+    const QGap(10),
     const QImage('steps'),
-    const QGap(37),
+    const QGap(27),
     priceHeading,
     priceTable,
     const QGap(3),
@@ -300,7 +302,7 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       taxText,
       "In the event of order cancellation 10% of order value shall be forfeited. No CASH transaction is allowed. If paid in CASH, the company shall not hold the responsibility for the non-credit of the amount in the company's account.",
       'Note: Purchase Order to be released on our Works Address: M/s. Genesis Poweronics India Pvt. Ltd., Plot No.21 & 22, Phase -IV, IDA, Jeedimetla, Hyderabad.',
-    ], style: QBullet.diamond),
+    ], style: QBullet.diamond, gap: 0.8),
     const QPara('Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK', indent: 5),
     const QGap(14),
     const QHeading('ANNEXURE A - SOLAR PV MODULES'),

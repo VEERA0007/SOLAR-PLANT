@@ -294,7 +294,7 @@ Widget _marker(QBullet style) {
 Widget _bullets(QBullets b) {
   final at = bulletAt(b.style, b.level);
   return Padding(
-    padding: const EdgeInsets.only(bottom: 3),
+    padding: EdgeInsets.only(top: b.top, bottom: 3 + b.top),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final s in b.items)
         Padding(

@@ -110,7 +110,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
   pw.Widget bullets(QBullets b) {
     final at = bulletAt(b.style, b.level);
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 3),
+      padding: pw.EdgeInsets.only(top: b.top, bottom: 3 + b.top),
       child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         for (final s in b.items)
           pw.Padding(
