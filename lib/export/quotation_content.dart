@@ -40,11 +40,14 @@ class QSub extends QBlock {
   const QSub(this.text, {this.bold = true});
 }
 
+/// A paragraph. With [indent] it sits that far inside the text on both sides and is justified, like the reference;
+/// with [firstLine] only its first line starts further right.
 class QPara extends QBlock {
   final String text;
   final bool bold;
-  final double indent; // pt from the left edge of the text
-  const QPara(this.text, {this.bold = false, this.indent = 0});
+  final double indent, firstLine; // pt
+  const QPara(this.text, {this.bold = false, this.indent = 0, this.firstLine = 0});
+  bool get justify => indent > 0;
 }
 
 /// How a list item is marked: a green dot, a green dash, a green diamond or a black round bullet.
@@ -55,14 +58,15 @@ enum QBullet { dot, dash, diamond, disc }
       QBullet.dot => level == 0 ? (marker: 18.0, text: 36.0) : (marker: 22.0, text: 40.0),
       QBullet.dash => (marker: 4.0, text: 12.5),
       QBullet.diamond => (marker: 22.0, text: 37.0),
-      QBullet.disc => (marker: 3.0, text: 20.0),
+      QBullet.disc => (marker: 5.5, text: 16.0),
     };
 
 class QBullets extends QBlock {
   final List<String> items;
   final QBullet style;
   final int level;
-  const QBullets(this.items, {this.style = QBullet.dot, this.level = 0});
+  final double gap; // space between two items (pt)
+  const QBullets(this.items, {this.style = QBullet.dot, this.level = 0, this.gap = 1.7});
 }
 
 /// Label / value rows. [minRow] is the least row height in points (room to sign).
@@ -132,7 +136,7 @@ class QuotePage {
 
 /// Every picture and font a quotation needs, as bytes (the PDF and Word writers do not touch the asset bundle).
 class QuoteAssets {
-  final Uint8List header, footer, cover, coverProposal, steps, payment, fontRegular, fontBold;
+  final Uint8List header, footer, cover, coverProposal, steps, payment, fontRegular, fontBold, serifRegular, serifBold;
   const QuoteAssets({
     required this.header,
     required this.footer,
@@ -142,6 +146,8 @@ class QuoteAssets {
     required this.payment,
     required this.fontRegular,
     required this.fontBold,
+    required this.serifRegular,
+    required this.serifBold,
   });
 
   /// The cover of the full quotation says "DPR (Detailed Project Report)"; the short one says "PROPOSAL".
@@ -244,9 +250,9 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
     const QSub('Gen Solar Smart Technology, Better Service'),
     const QPara('Our solar systems come with intelligent monitoring tools so you can track your energy generation, usage, and savings in real time. With the upcoming Gen Solar mobile app, you will have full control of your system anytime, anywhere. We are also backed by a pan-India service network, with issues typically resolved within 24 to 48 hours, because your peace of mind matters to us.', indent: 15),
     const QSub('Our Mission'),
-    const QPara("To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support.", indent: 15),
+    const QPara("To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support.", firstLine: 36),
     const QSub('Our Vision'),
-    const QPara('To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance.', indent: 15),
+    const QPara('To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance.', firstLine: 36),
   ]);
 
   // ---- the price schedule (page 3 of the full quotation; the whole of page 3 of the short one)
@@ -278,17 +284,18 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
           : 'Taxes: GST will be charged as per applicable norms, at ${trimNum(p.gstPercent)}% of the project value. Any statutory revisions or new taxes/duties at the time of dispatch will be extra.');
 
   final page3 = QuotePage([
+    const QGap(14),
     const QSub('STEPS TO GO SOLAR'),
     const QImage('steps'),
-    const QGap(12),
+    const QGap(26),
     priceHeading,
     priceTable,
-    const QGap(5),
+    const QGap(3),
     const QSub('Important Pricing and PM Surya Ghar Subsidy Notes'),
     const QBullets([
-      'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above); RWA society: Rs. 18,000 per kW.',
+      'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above);\nRWA society: Rs. 18,000 per kW.',
       'The subsidy is credited directly to the customer bank account by DBT after the DISCOM commissioning inspection.',
-    ], style: QBullet.dash),
+    ], style: QBullet.dash, gap: 3.4),
     const QGap(3),
     const QHeading('TERMS & CONDITIONS'),
     QBullets([
@@ -297,8 +304,9 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       'Note: Purchase Order to be released on our Works Address: M/s. Genesis Poweronics India Pvt. Ltd., Plot No.21 & 22, Phase -IV, IDA, Jeedimetla, Hyderabad.',
     ], style: QBullet.diamond),
     const QPara('Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK', indent: 5),
-    const QGap(24),
+    const QGap(14),
     const QHeading('ANNEXURE A - SOLAR PV MODULES'),
+    const QGap(4),
     QKv([
       ('Manufacturer / make', 'WAAREE'),
       ('Rated WP', '${p.panelWp} Wp ${p.moduleStandard} bifacial'),
@@ -405,7 +413,7 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       'Testing, commissioning, synchronization with the utility grid and mobile monitoring app handover.',
       'PM Surya Ghar Muft Bijli Yojana National Portal registration, inspection upload and subsidy claim filing (for eligible DCR systems).',
       'Post-commissioning user orientation, as-built documentation and scheduled O&M support.',
-    ], style: QBullet.dash),
+    ], style: QBullet.dash, gap: 3.4),
     const QSub('B. Handled by Client'),
     const QBullets([
       'Providing clear, obstruction-free rooftop access, ladder / stairway entry and safe material storage during execution.',
@@ -414,7 +422,8 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and bank details for the DISCOM and the PM Surya Ghar portal.',
       'Paying statutory DISCOM application, net-meter cost or load enhancement charges (where billed directly by the DISCOM to the consumer).',
       'Providing active home Wi-Fi / internet connectivity near the inverter location for continuous cloud monitoring.',
-    ], style: QBullet.dash),
+    ], style: QBullet.dash, gap: 3.4),
+    const QGap(4),
     const QSub('TERMS & CONDITIONS'),
     const QSub('Warranty Details', bold: false),
     const QPara('Solar PV Modules:'),
@@ -436,22 +445,22 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
       'Provide internet connectivity at the inverter location for monitoring.',
       'Ensure regular cleaning of solar panels for optimum performance.',
       'Support with permits, approvals, and statutory clearances.',
-    ], style: QBullet.disc),
+    ], style: QBullet.disc, gap: 3.4),
   ]);
 
   // ---- page 7: the rest of the terms, site pictures, contact and signatures
   final who = p.preparedBy.trim().isEmpty ? 'Gen Solar sales team' : '${p.preparedBy.trim()}${p.preparedByRole.trim().isEmpty ? '' : ' (${p.preparedByRole.trim()})'}';
   final page7 = QuotePage([
-    const QGap(8),
+    const QGap(44),
     const QBullets([
       'Project commissioning dates may vary as per state-wise net-metering policy.',
       'Client shall provide Road Permit directly to the material vendor, if applicable.',
       'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
       'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission',
-    ], style: QBullet.disc),
-    const QGap(12),
+    ], style: QBullet.disc, gap: 3.4),
+    const QGap(14),
     const QSub('ADD SITE IMAGE BEFORE & AFTER', bold: false),
-    const QGap(262),
+    const QGap(285),
     const QHeading('CONTACT AND NEXT STEPS'),
     QKv([
       ('Project representative', who),
@@ -462,7 +471,7 @@ List<QuotePage> quotationPages(Quotation q, {bool short = false}) {
     const QKv([
       ('For GENESIS POWERONICS INDIA PVT. LTD.', 'Authorized signatory - signature and stamp'),
       ('Client acceptance and approval', 'Signature and date: ______________________'),
-    ], minRow: 40),
+    ], minRow: 44),
   ]);
 
   return short ? [page2, page3Short, page6, page7] : [page2, page3, page4, page5, page6, page7];

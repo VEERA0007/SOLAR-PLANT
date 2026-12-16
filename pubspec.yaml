@@ -51,6 +51,8 @@ flutter:
     - assets/images/quote-payment-steps.jpg
     - assets/fonts/Carlito-Regular.ttf
     - assets/fonts/Carlito-Bold.ttf
+    - assets/fonts/LiberationSerif-Regular.ttf
+    - assets/fonts/LiberationSerif-Bold.ttf
   fonts:
     # Carlito (SIL Open Font License) has the same letter widths as Calibri, the font of the reference quotation.
     - family: Carlito

@@ -222,7 +222,7 @@ Widget _t(String s, {double size = 9, FontWeight? weight, Color color = _slate, 
 Widget _block(QBlock b, bool word, double width) {
   if (b is QBanner) {
     return Container(
-      padding: EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 3 : 2.5, 4, 3),
+      padding: EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 2 : 0.8, 4, 1),
       color: _green,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (b.tagline.isNotEmpty) _t(b.tagline, size: 7.5, weight: FontWeight.bold, color: _gold),
@@ -242,7 +242,13 @@ Widget _block(QBlock b, bool word, double width) {
     );
   }
   if (b is QSub) return Padding(padding: const EdgeInsets.only(left: 4, bottom: 3), child: _t(b.text, weight: b.bold ? FontWeight.bold : null, color: _green));
-  if (b is QPara) return Padding(padding: EdgeInsets.only(left: b.indent, bottom: 3.3), child: _t(b.text, weight: b.bold ? FontWeight.bold : null));
+  if (b is QPara) {
+    final lead = b.firstLine > 0 ? '\u00A0' * (b.firstLine / (0.226 * 9)).round() : '';
+    return Padding(
+      padding: EdgeInsets.only(left: b.indent, right: b.indent, bottom: 3.3),
+      child: _t('$lead${b.text}', weight: b.bold ? FontWeight.bold : null, align: b.justify ? TextAlign.justify : null),
+    );
+  }
   if (b is QBullets) return _bullets(b);
   if (b is QKv) return Padding(padding: const EdgeInsets.only(bottom: 2), child: _kv(b));
   if (b is QTable) return Padding(padding: const EdgeInsets.only(bottom: 2), child: _table(b));
@@ -273,24 +279,24 @@ Widget _block(QBlock b, bool word, double width) {
 Widget _marker(QBullet style) {
   switch (style) {
     case QBullet.dot:
-      return Padding(padding: const EdgeInsets.only(top: 3.6), child: Container(width: 3.6, height: 3.6, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle)));
+      return Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.only(top: 3.6), child: Container(width: 3.6, height: 3.6, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle))));
     case QBullet.disc:
-      return Padding(padding: const EdgeInsets.only(top: 3.4), child: Container(width: 4.2, height: 4.2, decoration: const BoxDecoration(color: Color(0xFF1F2937), shape: BoxShape.circle)));
+      return Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.only(top: 3.3), child: Container(width: 4.6, height: 4.6, decoration: const BoxDecoration(color: Color(0xFF1F2937), shape: BoxShape.circle))));
     case QBullet.diamond:
-      return Padding(padding: const EdgeInsets.only(top: 4.2), child: Transform.rotate(angle: math.pi / 4, child: Container(width: 3.4, height: 3.4, color: _green)));
+      return Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.only(top: 4.2), child: Transform.rotate(angle: math.pi / 4, child: Container(width: 3.4, height: 3.4, color: _green))));
     case QBullet.dash:
-      return _t('-', weight: FontWeight.bold, color: _green);
+      return Align(alignment: Alignment.topLeft, child: _t('-', weight: FontWeight.bold, color: _green));
   }
 }
 
 Widget _bullets(QBullets b) {
   final at = bulletAt(b.style, b.level);
   return Padding(
-    padding: const EdgeInsets.only(bottom: 1.6),
+    padding: const EdgeInsets.only(bottom: 3),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final s in b.items)
         Padding(
-          padding: const EdgeInsets.only(bottom: 1.7),
+          padding: EdgeInsets.only(bottom: b.gap),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(width: at.marker),
             SizedBox(width: at.text - at.marker, child: _marker(b.style)),
@@ -311,7 +317,7 @@ Widget _cell(String s, {bool head = false, bool bold = false, Color? color, Text
 
 Widget _kv(QKv b) => Table(
       border: TableBorder.all(color: _border, width: .5),
-      columnWidths: const {0: FlexColumnWidth(2.3), 1: FlexColumnWidth(5)},
+      columnWidths: const {0: FlexColumnWidth(3), 1: FlexColumnWidth(7)},
       defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
       children: [
         for (final r in b.rows) TableRow(children: [_cell(r.$1, left: true, fill: _light, minH: b.minRow), _cell(r.$2, minH: b.minRow)]),

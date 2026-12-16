@@ -12,7 +12,7 @@ import 'quotation_pdf.dart';
 
 const _docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-/// Reads the letterhead, the covers, the two pictures of the quotation and the Carlito font from the app.
+/// Reads the letterhead, the covers, the two pictures of the quotation and the fonts (Carlito for the text, Liberation Serif for the energy page) from the app.
 Future<QuoteAssets> loadQuoteAssets() async {
   Future<Uint8List> load(String path) async => (await rootBundle.load(path)).buffer.asUint8List();
   return QuoteAssets(
@@ -24,6 +24,8 @@ Future<QuoteAssets> loadQuoteAssets() async {
     payment: await load('assets/images/quote-payment-steps.jpg'),
     fontRegular: await load('assets/fonts/Carlito-Regular.ttf'),
     fontBold: await load('assets/fonts/Carlito-Bold.ttf'),
+    serifRegular: await load('assets/fonts/LiberationSerif-Regular.ttf'),
+    serifBold: await load('assets/fonts/LiberationSerif-Bold.ttf'),
   );
 }
 

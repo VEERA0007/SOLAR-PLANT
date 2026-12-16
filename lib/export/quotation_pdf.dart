@@ -34,8 +34,8 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
   final bold = _ttf(assets.fontBold);
   final sans = pw.Font.helvetica(); // the charts are drawn in Arial in the reference
   final sansBold = pw.Font.helveticaBold();
-  final serif = pw.Font.times();
-  final serifBold = pw.Font.timesBold();
+  final serif = _ttf(assets.serifRegular); // Times metrics, and it has the approximately sign
+  final serifBold = _ttf(assets.serifBold);
 
   final doc = pw.Document(title: '${cleanText(q.title)} - Gensolar ${short ? 'proposal' : 'quotation'}', author: 'Gensolar', theme: pw.ThemeData.withFont(base: regular, bold: bold));
 
@@ -58,7 +58,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
 
   pw.Widget kv(QKv b) => pw.Table(
         border: pw.TableBorder.all(color: _border, width: 0.5),
-        columnWidths: const {0: pw.FlexColumnWidth(2.3), 1: pw.FlexColumnWidth(5)},
+        columnWidths: const {0: pw.FlexColumnWidth(3), 1: pw.FlexColumnWidth(7)},
         defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
         children: [
           for (final r in b.rows) pw.TableRow(children: [cell(r.$1, left: true, fill: _light, minH: b.minRow), cell(r.$2, minH: b.minRow)]),
@@ -97,24 +97,24 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
   pw.Widget marker(QBullet style) {
     switch (style) {
       case QBullet.dot:
-        return pw.Padding(padding: const pw.EdgeInsets.only(top: 3.6), child: pw.Container(width: 3.6, height: 3.6, decoration: const pw.BoxDecoration(color: _green, shape: pw.BoxShape.circle)));
+        return pw.Align(alignment: pw.Alignment.topLeft, child: pw.Padding(padding: const pw.EdgeInsets.only(top: 3.6), child: pw.Container(width: 3.6, height: 3.6, decoration: const pw.BoxDecoration(color: _green, shape: pw.BoxShape.circle))));
       case QBullet.disc:
-        return pw.Padding(padding: const pw.EdgeInsets.only(top: 3.4), child: pw.Container(width: 4.2, height: 4.2, decoration: const pw.BoxDecoration(color: _ink, shape: pw.BoxShape.circle)));
+        return pw.Align(alignment: pw.Alignment.topLeft, child: pw.Padding(padding: const pw.EdgeInsets.only(top: 3.3), child: pw.Container(width: 4.6, height: 4.6, decoration: const pw.BoxDecoration(color: _ink, shape: pw.BoxShape.circle))));
       case QBullet.diamond:
-        return pw.Padding(padding: const pw.EdgeInsets.only(top: 4.2), child: pw.Transform.rotate(angle: math.pi / 4, child: pw.Container(width: 3.4, height: 3.4, color: _green)));
+        return pw.Align(alignment: pw.Alignment.topLeft, child: pw.Padding(padding: const pw.EdgeInsets.only(top: 4.2), child: pw.Transform.rotate(angle: math.pi / 4, child: pw.Container(width: 3.4, height: 3.4, color: _green))));
       case QBullet.dash:
-        return pw.Text('-', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _green));
+        return pw.Align(alignment: pw.Alignment.topLeft, child: pw.Text('-', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _green)));
     }
   }
 
   pw.Widget bullets(QBullets b) {
     final at = bulletAt(b.style, b.level);
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 1.6),
+      padding: const pw.EdgeInsets.only(bottom: 3),
       child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         for (final s in b.items)
           pw.Padding(
-            padding: const pw.EdgeInsets.only(bottom: 1.7),
+            padding: pw.EdgeInsets.only(bottom: b.gap),
             child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.SizedBox(width: at.marker),
               pw.SizedBox(width: at.text - at.marker, child: marker(b.style)),
@@ -211,21 +211,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
     ]);
   }
 
-  // The Times text of the energy page. The approximately sign is not in Times, so it is written in Carlito.
+  // The Times-metric text of the energy page.
   pw.Widget serifText(QSerif b, double width) {
     final base = pw.TextStyle(font: b.bold ? serifBold : serif, fontSize: b.size, color: b.green ? _green : PdfColors.black, lineSpacing: 1.2);
-    final parts = cleanTextWide(b.text).split('≈');
-    final text = parts.length == 1
-        ? pw.Text(parts.first, textAlign: b.center ? pw.TextAlign.center : null, style: base)
-        : pw.RichText(
-            textAlign: b.center ? pw.TextAlign.center : null,
-            text: pw.TextSpan(style: base, children: [
-              for (var i = 0; i < parts.length; i++) ...[
-                if (i > 0) pw.TextSpan(text: '≈', style: base.copyWith(font: regular)),
-                pw.TextSpan(text: parts[i]),
-              ],
-            ]),
-          );
+    final text = pw.Text(cleanTextWide(b.text), textAlign: b.center ? pw.TextAlign.center : null, style: base);
     if (!b.bullet) return pw.Padding(padding: pw.EdgeInsets.only(left: b.left), child: text);
     return pw.Padding(
       padding: pw.EdgeInsets.only(left: b.left),
@@ -239,7 +228,7 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
   pw.Widget block(QBlock b, double width) {
     if (b is QBanner) {
       return pw.Container(
-        padding: pw.EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 3 : 2.5, 4, 3),
+        padding: pw.EdgeInsets.fromLTRB(4, b.tagline.isEmpty ? 2 : 0.8, 4, 1),
         color: _green,
         child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
           if (b.tagline.isNotEmpty) pw.Text(cleanTextWide(b.tagline), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: _gold)),
@@ -258,7 +247,17 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
       );
     }
     if (b is QSub) return pw.Padding(padding: const pw.EdgeInsets.only(left: 4, bottom: 3), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null, color: _green));
-    if (b is QPara) return pw.Padding(padding: pw.EdgeInsets.only(left: b.indent, bottom: 3.3), child: t(b.text, weight: b.bold ? pw.FontWeight.bold : null));
+    if (b is QPara) {
+      // a first line that starts further right is written with no-break spaces (a no-break space is 0.226 em wide)
+      final lead = b.firstLine > 0 ? '\u00A0' * (b.firstLine / (0.226 * 9)).round() : '';
+      return pw.Padding(
+        padding: pw.EdgeInsets.only(left: b.indent, bottom: 3.3),
+        child: pw.SizedBox(
+          width: width - 2 * b.indent,
+          child: t('$lead${b.text}', weight: b.bold ? pw.FontWeight.bold : null, align: b.justify ? pw.TextAlign.justify : null),
+        ),
+      );
+    }
     if (b is QBullets) return bullets(b);
     if (b is QKv) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: kv(b));
     if (b is QTable) return pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: table(b));
@@ -268,7 +267,10 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
       return pw.Image(pw.MemoryImage(assets.imageNamed(b.name)), width: width, height: width / aspect, fit: pw.BoxFit.fill);
     }
     if (b is QSerif) return serifText(b, width);
-    if (b is QInset) return pw.Padding(padding: pw.EdgeInsets.only(left: b.left, right: b.right), child: block(b.child, width - b.left - b.right));
+    if (b is QInset) {
+      final w = width - b.left - b.right;
+      return pw.Padding(padding: pw.EdgeInsets.only(left: b.left), child: pw.SizedBox(width: w, child: block(b.child, w)));
+    }
     if (b is QGap) return pw.SizedBox(height: b.pt);
     return pw.SizedBox();
   }
@@ -294,9 +296,16 @@ Future<Uint8List> buildQuotationPdf(Quotation q, {required QuoteAssets assets, b
         pw.Padding(
           padding: const pw.EdgeInsets.fromLTRB(kQuoteSideGap, 4, kQuoteSideGap, 6),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [
-            pw.Text(
-              cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page $number of $total'),
-              style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+            pw.RichText(
+              text: pw.TextSpan(
+                style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+                children: [
+                  pw.TextSpan(text: cleanText('${p.quoteNumber.isEmpty ? '' : 'Ref: ${p.quoteNumber}  |  '}Page ')),
+                  pw.TextSpan(text: '$number', style: const pw.TextStyle(fontSize: 9, color: _navy)),
+                  const pw.TextSpan(text: ' of '),
+                  pw.TextSpan(text: '$total', style: const pw.TextStyle(fontSize: 9, color: _navy)),
+                ],
+              ),
             ),
           ]),
         ),

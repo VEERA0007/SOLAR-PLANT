@@ -38,6 +38,9 @@ String _para(
   int after = 80,
   String? fill,
   int indent = 0,
+  int rightIndent = 0,
+  int firstLine = 0,
+  bool justify = false,
   bool keepNext = false,
 }) {
   final lines = text.split('\n');
@@ -49,7 +52,7 @@ String _para(
   return '<w:p><w:pPr>${keepNext ? '<w:keepNext/>' : ''}'
       '${fill != null ? '<w:shd w:val="clear" w:color="auto" w:fill="$fill"/>' : ''}'
       '<w:spacing w:before="$before" w:after="$after"/>'
-      '${indent > 0 ? '<w:ind w:left="$indent"/>' : ''}<w:jc w:val="$align"/></w:pPr>$runs</w:p>';
+      '${indent > 0 || rightIndent > 0 || firstLine > 0 ? '<w:ind w:left="$indent" w:right="$rightIndent"${firstLine > 0 ? ' w:firstLine="$firstLine"' : ''}/>' : ''}<w:jc w:val="${justify ? 'both' : align}"/></w:pPr>$runs</w:p>';
 }
 
 String _heading(String text, {int left = 0, int right = 0}) =>
@@ -68,7 +71,7 @@ String _bullets(QBullets b) {
   final text = (at.text * 20).round(), hang = ((at.text - at.marker) * 20).round();
   return [
     for (final item in b.items)
-      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="$text"/></w:tabs><w:spacing w:before="0" w:after="34"/><w:ind w:left="$text" w:hanging="$hang"/></w:pPr>'
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="$text"/></w:tabs><w:spacing w:before="0" w:after="${(b.gap * 20).round()}"/><w:ind w:left="$text" w:hanging="$hang"/></w:pPr>'
           '$markerRun<w:r><w:tab/></w:r>${_run(item, size: 18)}</w:p>',
   ].join();
 }
@@ -179,7 +182,7 @@ String _block(QBlock b, {int left = 0, int right = 0}) {
   }
   if (b is QHeading) return _heading(b.text, left: left, right: right);
   if (b is QSub) return _para(b.text, bold: b.bold, size: 18, color: _green, before: 80, after: 40, keepNext: true);
-  if (b is QPara) return _para(b.text, bold: b.bold, size: 18, after: 70, indent: (b.indent * 20).round());
+  if (b is QPara) return _para(b.text, bold: b.bold, size: 18, after: 70, indent: (b.indent * 20).round(), rightIndent: (b.indent * 20).round(), firstLine: (b.firstLine * 20).round(), justify: b.justify);
   if (b is QBullets) return _bullets(b);
   if (b is QKv) return _kv(b);
   if (b is QTable) return _table(b, left: left, right: right);
