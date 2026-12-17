@@ -12,7 +12,7 @@ import 'package:solar_plant/export/quotation_share.dart';
 Quotation _quote({String name = 'Ravi Kumar', String mobile = '9876543210', String place = 'Kukatpally, Hyderabad', String title = '', bool gstOn = true}) {
   final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
   final first = calculate(e);
-  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
   final r = calculate(e);
   final input = quotationFromEstimate(
     e: e,
@@ -90,7 +90,7 @@ void main() {
   group('one quotation engine', () {
     final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
     final first = calculate(e);
-    e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+    e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
     final r = calculate(e);
     final q = _quote();
 
@@ -170,7 +170,7 @@ void main() {
     test('a commercial connection gets no subsidy', () {
       final e = EstimateInput(mode: 'bill', monthlyBill: 40000, tariff: 9, yieldPerKwDay: 4.3, dcr: true, subsidy: true, category: 'commercial');
       final first = calculate(e);
-      e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+      e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
       final c = Quotation.build(quotationFromEstimate(e: e, r: calculate(e), customerName: 'Jagan', consumerCategory: 'Industrial'));
       expect(c.i.consumerCategory, 'Industrial');
       expect(c.subsidy, 0);
@@ -261,13 +261,39 @@ void main() {
       expect(text, isNot(contains('GST is not included')));
     });
 
-    test('GST off: no GST row, the total is excluding GST and is the basic cost', () {
+    test('GST on: the GST is inside the rate per kW (size x rate is the total), never added on top', () {
+      final on = _quote();
+      expect(on.grossCost, (on.capacityKwp * on.i.ratePerKw).roundToDouble());
+      expect(on.basicCost + on.gstAmount, on.grossCost);
+      expect(on.basicCost, (on.grossCost / 1.089).roundToDouble());
+      expect(on.basicCost, lessThan(on.grossCost));
+    });
+
+    test('the rate per kW does not move with the switch: only the GST line goes', () {
+      final on = _quote();
+      final off = _quote(gstOn: false);
+      expect(off.i.ratePerKw, on.i.ratePerKw);
+      expect(off.grossCost, on.grossCost, reason: 'the per-kW price is fixed, so the total is the same');
+      expect(off.netPayable, on.netPayable);
+    });
+
+    test('a quotation saved before the change keeps its total when it is opened again', () {
+      // the old record held the rate without GST (55,000 + 8.9% = 59,895 per kW)
+      final old = QuotationInput.fromJson({'ratePerKw': 55000.0, 'gstPercent': 8.9, 'gstOn': true, 'panelWp': 540, 'panelCount': 10});
+      expect(old.ratePerKw, closeTo(59895, 0.01));
+      final again = QuotationInput.fromJson(old.toJson());
+      expect(again.ratePerKw, closeTo(59895, 0.01), reason: 'saving marks the rate as GST-inclusive, so it is not raised twice');
+      // with GST off the old rate was already the price
+      final off = QuotationInput.fromJson({'ratePerKw': 55000.0, 'gstOn': false});
+      expect(off.ratePerKw, 55000);
+    });
+
+    test('GST off: no GST row, the total is excluding GST and equals the basic price', () {
       final on = _quote();
       final off = _quote(gstOn: false);
       expect(off.gstAmount, 0);
       expect(off.grossCost, off.basicCost);
-      expect(off.basicCost, on.basicCost, reason: 'the rate before GST does not change with the switch');
-      expect(off.grossCost, lessThan(on.grossCost));
+      expect(off.grossCost, on.grossCost);
       final text = _pagesText(off);
       expect(text, isNot(contains('Composite GST')));
       expect(text, contains('excluding GST'));

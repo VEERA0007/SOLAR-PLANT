@@ -14,7 +14,7 @@ import 'package:solar_plant/ui/theme.dart';
 QuotationInput _input() {
   final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
   final first = calculate(e);
-  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
   final r = calculate(e);
   return quotationFromEstimate(e: e, r: r, quoteNumber: '', customerName: 'Ravi Kumar', customerMobile: '9876543210', sitePlace: 'Kukatpally', plantTitle: '', preparedBy: 'Solar Manager', preparedByMobile: '9533334645');
 }

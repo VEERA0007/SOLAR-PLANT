@@ -40,7 +40,7 @@ Future<void> _loadFonts() async {
 Quotation _quote({bool gstOn = true}) {
   final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
   final first = calculate(e);
-  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
   final r = calculate(e);
   return Quotation.build(quotationFromEstimate(
     e: e,
