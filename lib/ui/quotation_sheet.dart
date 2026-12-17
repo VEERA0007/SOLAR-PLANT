@@ -214,7 +214,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             value: q.gstOn,
             onChanged: busy ? null : (v) => setState(() => q.gstOn = v),
             title: Text('GST ${trimNum(q.gstPercent)}%', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
-            subtitle: Text(q.gstOn ? 'On: GST is added to the price and shown in the quotation.' : 'Off: the quotation is priced without GST.', style: TextStyle(color: C.mute, fontSize: 12)),
+            subtitle: Text(q.gstOn ? 'On: the GST is inside the rate per kW and shown in the price schedule.' : 'Off: the price schedule shows no GST.', style: TextStyle(color: C.mute, fontSize: 12)),
           ),
           const SizedBox(height: 6),
           Container(

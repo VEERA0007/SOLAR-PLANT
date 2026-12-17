@@ -38,9 +38,9 @@ class QuotationInput {
   String phaseType; // 1-Phase | 3-Phase
   int panelWp;
   int panelCount;
-  double ratePerKw; // rupees per kW, before GST
+  double ratePerKw; // rupees per kW as quoted: the GST is inside this price (when the switch is on), never added on top
   double gstPercent;
-  bool gstOn; // the GST switch: off prices the system without GST
+  bool gstOn; // the GST switch: on shows the GST that is inside the price; off quotes the price without a GST line
   bool subsidy;
   double monthlyUnits; // average monthly use of the customer
   double tariff; // rupees per unit
@@ -87,7 +87,7 @@ class QuotationInput {
         'quoteNumber': quoteNumber, 'dateLabel': dateLabel, 'plantTitle': plantTitle, 'customerName': customerName,
         'customerMobile': customerMobile, 'sitePlace': sitePlace, 'usc': usc, 'consumerCategory': consumerCategory,
         'moduleStandard': moduleStandard, 'systemType': systemType, 'phaseType': phaseType, 'panelWp': panelWp,
-        'panelCount': panelCount, 'ratePerKw': ratePerKw, 'gstPercent': gstPercent, 'gstOn': gstOn, 'subsidy': subsidy,
+        'panelCount': panelCount, 'ratePerKw': ratePerKw, 'rateInclGst': true, 'gstPercent': gstPercent, 'gstOn': gstOn, 'subsidy': subsidy,
         'monthlyUnits': monthlyUnits, 'tariff': tariff, 'yieldPerKwDay': yieldPerKwDay, 'degradationPct': degradationPct,
         'escalationPct': escalationPct, 'omPct': omPct, 'monthlyYield': monthlyYield, 'monthlyUsage': monthlyUsage,
         'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile,
@@ -117,7 +117,10 @@ class QuotationInput {
       phaseType: t('phaseType', d.phaseType),
       panelWp: (j['panelWp'] is num) ? (j['panelWp'] as num).toInt() : d.panelWp,
       panelCount: (j['panelCount'] is num) ? (j['panelCount'] as num).toInt() : d.panelCount,
-      ratePerKw: n('ratePerKw', d.ratePerKw),
+      // records saved before the GST was put inside the rate hold the rate without GST: raise it so the saved total stays the same
+      ratePerKw: (j['rateInclGst'] == true || !(((j['gstOn'] as bool?) ?? true)))
+          ? n('ratePerKw', d.ratePerKw)
+          : n('ratePerKw', d.ratePerKw) * (1 + n('gstPercent', d.gstPercent) / 100),
       gstPercent: n('gstPercent', d.gstPercent),
       gstOn: (j['gstOn'] as bool?) ?? true,
       subsidy: (j['subsidy'] as bool?) ?? true,
@@ -181,16 +184,16 @@ DateTime? parseDateLabel(String s) {
 String dayMonthYear(DateTime d) => '${d.day.toString().padLeft(2, '0')} ${kMonthShort[d.month - 1]} ${d.year}';
 String dashDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
 
-/// Typical rate per kW (before GST) used as the starting value in forms.
+/// Typical rate per kW used as the starting value in forms. It is the whole price per kW: the GST is inside it.
 double defaultRatePerKw(double kwp, String standard, String systemType) {
-  var base = standard.toUpperCase() == 'DCR' ? 62000.0 : 51000.0;
+  var base = standard.toUpperCase() == 'DCR' ? 67500.0 : 55500.0;
   if (kwp >= 10) {
-    base -= 7000;
+    base -= 7600;
   } else if (kwp >= 5) {
-    base -= 4000;
+    base -= 4400;
   }
-  if (systemType == 'Hybrid') base += 24000;
-  if (systemType == 'Off-Grid') base += 28000;
+  if (systemType == 'Hybrid') base += 26100;
+  if (systemType == 'Off-Grid') base += 30500;
   return base;
 }
 
@@ -229,7 +232,7 @@ class Quotation {
   });
 
   factory Quotation.build(QuotationInput i) {
-    final gst = i.gstOn ? i.gstPercent / 100 : 0.0; // GST switched off: the price has no GST in it
+    final gst = i.gstOn ? i.gstPercent / 100 : 0.0; // GST switched off: no GST line, the price is the price
     final e = EstimateInput(
       mode: 'units',
       monthlyUnits: i.monthlyUnits,
@@ -237,7 +240,7 @@ class Quotation {
       coverage: 100,
       yieldPerKwDay: i.yieldPerKwDay,
       panelWp: i.panelWp.toDouble(),
-      costPerKw: i.ratePerKw * (1 + gst),
+      costPerKw: i.ratePerKw, // the whole price per kW, the GST already inside
       category: i.consumerCategory.toLowerCase() == 'residential' ? 'residential' : 'commercial',
       subsidy: i.subsidy && i.moduleStandard.toUpperCase() == 'DCR',
       degradation: i.degradationPct,
@@ -248,9 +251,11 @@ class Quotation {
     );
     final r = calculate(e);
     final kw = r.kw;
-    final basic = (kw * i.ratePerKw).roundToDouble();
-    final gstAmt = (basic * gst).roundToDouble();
-    final gross = basic + gstAmt;
+    // The per-kW price is fixed: size x rate is the total, whatever the switch says. With GST on, the GST is the part
+    // of that total that is tax (total - total / (1 + GST)), and the basic price is what is left.
+    final gross = (kw * i.ratePerKw).roundToDouble();
+    final basic = (gst > 0 ? gross / (1 + gst) : gross).roundToDouble();
+    final gstAmt = gross - basic;
     final sub = r.subsidy.roundToDouble();
     final net = math.max(0.0, gross - sub);
 
@@ -381,7 +386,7 @@ QuotationInput quotationFromEstimate({
     phaseType: phase,
     panelWp: r.panelWp.round(),
     panelCount: r.panels,
-    ratePerKw: e.costPerKw / (1 + gstPercent / 100),
+    ratePerKw: e.costPerKw,
     gstPercent: gstPercent,
     gstOn: gstOn,
     subsidy: e.subsidy,

@@ -14,7 +14,7 @@ import 'package:solar_plant/ui/theme.dart';
 QuotationInput _input() {
   final e = EstimateInput(mode: 'bill', monthlyBill: 4000, tariff: 7.5, yieldPerKwDay: 4.3, dcr: true, subsidy: true);
   final first = calculate(e);
-  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid') * 1.089;
+  e.costPerKw = defaultRatePerKw(first.kw, 'DCR', 'On-Grid');
   final r = calculate(e);
   return quotationFromEstimate(e: e, r: r, quoteNumber: '', customerName: 'Ravi Kumar', customerMobile: '9876543210', sitePlace: 'Kukatpally', plantTitle: '', preparedBy: 'Solar Manager', preparedByMobile: '9533334645');
 }
@@ -63,7 +63,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('GST switch in the quotation sheet', () {
-    testWidgets('on by default; off prices the quotation without GST', (t) async {
+    testWidgets('on by default; off shows no GST and the total stays the same', (t) async {
       final s = await _state(t, UserRole.employee);
       await _openFrom(t, (c) => showQuotationSheet(c, s, _input()));
       expect(find.byKey(const ValueKey('gst-switch')), findsOneWidget);
@@ -80,7 +80,7 @@ void main() {
       expect(find.text('Total cost (without GST)'), findsOneWidget);
       expect(find.text('Gross cost (incl. GST)'), findsNothing);
       expect(find.text(inr(noGst.grossCost)), findsOneWidget);
-      expect(noGst.grossCost, lessThan(withGst.grossCost));
+      expect(noGst.grossCost, withGst.grossCost, reason: 'the per-kW price is fixed: the switch only takes the GST line away');
       expect(find.textContaining('without GST'), findsWidgets);
     });
 

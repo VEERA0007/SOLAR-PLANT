@@ -242,7 +242,7 @@ class _QuotationPageState extends State<QuotationPage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Expanded(
-                          child: _num('Rate per kW (before GST)', rate, onChanged: () {
+                          child: _num(gstOn ? 'Rate per kW (GST included)' : 'Rate per kW', rate, onChanged: () {
                             rateAuto = false;
                             setState(() {});
                           }),
@@ -256,7 +256,7 @@ class _QuotationPageState extends State<QuotationPage> {
                         value: gstOn,
                         onChanged: (v) => setState(() => gstOn = v),
                         title: Text('GST ${trimNum(_d(gst, 8.9))}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                        subtitle: Text(gstOn ? 'On: GST is added to the price' : 'Off: the quotation is priced without GST', style: TextStyle(color: C.mute, fontSize: 12)),
+                        subtitle: Text(gstOn ? 'On: the GST is inside the rate per kW, not added on top' : 'Off: the quotation shows no GST', style: TextStyle(color: C.mute, fontSize: 12)),
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,

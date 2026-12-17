@@ -51,14 +51,14 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
       monthlyUnits: byBill ? 0 : a,
       tariff: t,
       yieldPerKwDay: s.locationYield,
-      costPerKw: 62000 * 1.089,
+      costPerKw: defaultRatePerKw(4, std, 'On-Grid'),
       category: category == 'Residential' ? 'residential' : 'commercial',
       dcr: dcr,
       subsidy: true,
     );
     final first = calculate(e);
     // price per kW depends on the size, so work it out and calculate once more
-    e.costPerKw = defaultRatePerKw(first.kw, std, 'On-Grid') * 1.089;
+    e.costPerKw = defaultRatePerKw(first.kw, std, 'On-Grid');
     final r = calculate(e);
     return quotationFromEstimate(
       e: e,
