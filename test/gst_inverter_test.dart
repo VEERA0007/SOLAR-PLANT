@@ -84,7 +84,7 @@ void main() {
       expect(find.textContaining('without GST'), findsWidgets);
     });
 
-    testWidgets('the Preview button opens the 6-page preview, and it follows the switch', (t) async {
+    testWidgets('the Preview button opens the 7-page preview, and it follows the switch', (t) async {
       final s = await _state(t, UserRole.employee);
       await _openFrom(t, (c) => showQuotationSheet(c, s, _input()));
       await t.tap(find.byKey(const ValueKey('gst-switch'))); // off
@@ -94,7 +94,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 500));
       expect(find.text('Preview'), findsOneWidget);
-      expect(find.text('6 pages · A4 · PDF'), findsOneWidget);
+      expect(find.text('7 pages · A4 · PDF'), findsOneWidget);
       expect(find.byKey(const ValueKey('preview-page-1')), findsOneWidget);
       expect(t.takeException(), isNull);
     });
