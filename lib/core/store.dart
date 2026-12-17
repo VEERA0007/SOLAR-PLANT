@@ -118,6 +118,7 @@ class Prefs {
   bool battery, autoSync, cloudAlerts, omAlerts;
   int dustDays;
   double textScale; // user text/screen size on top of the automatic fit (1.0 = auto)
+  int cardStyle; // the welcome card look: 0 orange and blue (default), 1 flag colours, 2 flag colours with glow
   String backendUrl; // optional Render / Cloud Run proxy URL for live DISCOM & Inverter portal sync
 
   Prefs({
@@ -132,13 +133,14 @@ class Prefs {
     this.omAlerts = true,
     this.dustDays = 30,
     this.textScale = 1.0,
+    this.cardStyle = 0,
     this.backendUrl = '',
   });
 
   Map<String, dynamic> toJson() => {
         'lang': lang, 'stateId': stateId, 'discomId': discomId, 'category': category, 'dark': dark,
         'battery': battery, 'autoSync': autoSync, 'cloudAlerts': cloudAlerts, 'omAlerts': omAlerts, 'dustDays': dustDays,
-        'textScale': textScale, 'backendUrl': backendUrl,
+        'textScale': textScale, 'cardStyle': cardStyle, 'backendUrl': backendUrl,
       };
 
   factory Prefs.fromJson(Map<String, dynamic> j) {
@@ -155,6 +157,7 @@ class Prefs {
       omAlerts: (j['omAlerts'] as bool?) ?? true,
       dustDays: (j['dustDays'] as num?)?.toInt() ?? 30,
       textScale: ((j['textScale'] as num?)?.toDouble() ?? 1.0).clamp(.8, 1.4),
+      cardStyle: ((j['cardStyle'] as num?)?.toInt() ?? 0).clamp(0, 2),
       backendUrl: (j['backendUrl'] as String?) ?? '',
     );
   }
@@ -1008,6 +1011,12 @@ class AppState extends ChangeNotifier {
 
   void setDark(bool v) {
     prefs.dark = v;
+    savePrefs();
+  }
+
+  /// The welcome card look (0 orange and blue, 1 flag colours, 2 flag colours with glow).
+  void setCardStyle(int v) {
+    prefs.cardStyle = v.clamp(0, 2);
     savePrefs();
   }
 

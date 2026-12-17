@@ -99,8 +99,9 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       return d.year == _now.year && d.month == _now.month;
     }).length;
     final dark = C.dark;
-    // white on the orange-to-blue card
+    // white on the card, whichever of its three looks is picked
     const ink = Colors.white;
+    final cardStyle = s.prefs.cardStyle;
 
     // fleet snapshot
     final plants = s.fleet;
@@ -122,12 +123,11 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
         Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark ? const [kCardOrangeDark, kCardBlueDark] : const [kCardOrange, kCardBlue],
-            ),
+            gradient: welcomeCardGradient(cardStyle, dark),
           ),
+          child: Stack(fit: StackFit.passthrough, children: [
+           if (cardStyle == 2) Positioned.fill(child: WelcomeCardGlow(key: const ValueKey('card-glow'), dark: dark)),
+           Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -157,9 +157,12 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
               Icon(Icons.calendar_today_outlined, size: 15, color: ink.withValues(alpha: .85)),
               const SizedBox(width: 6),
               Expanded(child: LiveClock(style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13.5))),
+              CardStyleToggle(style: cardStyle, ink: ink, onChanged: (v) => setState(() => s.setCardStyle(v))),
             ]),
             const SizedBox(height: 8),
             _LocationRow(loc: _loc, fallbackCity: s.site.city, ink: ink, onTap: _openMap),
+          ]),
+           ),
           ]),
         ),
         const SizedBox(height: 12),
