@@ -469,6 +469,95 @@ void main() {
       s.dispose();
     });
 
+    bool cardGradient(Widget w, int n, Color first, Color last) {
+      if (w is! Container) return false;
+      final d = w.decoration;
+      if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
+      final c = (d.gradient! as LinearGradient).colors;
+      return c.length == n && c.first == first && c.last == last;
+    }
+
+    testWidgets('the colour toggle: orange and blue by default, then flag colours plain, then flag colours with glow', (t) async {
+      final (s, src, loc) = await home(t);
+      src.ctl.add(fx(17.4435, 78.3772, 6));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+
+      // three dots beside the clock, the first look is picked and it is the old orange and blue
+      expect(find.byKey(const ValueKey('card-style-toggle')), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        expect(find.byKey(ValueKey('card-style-$i')), findsOneWidget);
+      }
+      expect(s.prefs.cardStyle, 0);
+      expect(find.byWidgetPredicate(isOrangeBlue), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-glow')), findsNothing);
+
+      // plain flag colours: saffron into green, no white, no glow layer
+      await t.tap(find.byKey(const ValueKey('card-style-1')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(s.prefs.cardStyle, 1);
+      expect(find.byWidgetPredicate((w) => cardGradient(w, 2, kCardSaffron, kCardIndiaGreen)), findsOneWidget);
+      expect(find.byWidgetPredicate(isOrangeBlue), findsNothing);
+      expect(find.byKey(const ValueKey('card-glow')), findsNothing);
+      await _shot(t, 'header-flag-plain');
+
+      // flag colours with the golden-lime middle, the corner glows and the sheen
+      await t.tap(find.byKey(const ValueKey('card-style-2')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(s.prefs.cardStyle, 2);
+      expect(find.byWidgetPredicate((w) => cardGradient(w, 9, const Color(0xFFEE7C0E), kCardIndiaGreen)), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-glow')), findsOneWidget);
+      await _shot(t, 'header-flag-glow');
+
+      // nothing else on the card moved: the exact address and the clock are still there, and the card still opens the map
+      expect(t.widget<Text>(find.byKey(const ValueKey('header-address'))).data, _home.line);
+      expect(find.byKey(const ValueKey('clock')), findsOneWidget);
+      expect(find.byKey(const ValueKey('location-row')), findsOneWidget);
+
+      // and back to the first look
+      await t.tap(find.byKey(const ValueKey('card-style-0')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.byWidgetPredicate(isOrangeBlue), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-glow')), findsNothing);
+
+      await t.pumpWidget(const SizedBox());
+      loc.dispose();
+      s.dispose();
+      buildTheme(false);
+    });
+
+    testWidgets('the picked look has a night version too', (t) async {
+      final (s, src, loc) = await home(t, dark: true);
+      src.ctl.add(fx(17.4435, 78.3772, 12));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byKey(const ValueKey('card-style-2')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('card-glow')), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => cardGradient(w, 9, const Color(0xFFEE7C0E), kCardIndiaGreen)), findsNothing, reason: 'the night colours are deeper');
+      await _shot(t, 'header-flag-glow-dark');
+      await t.tap(find.byKey(const ValueKey('card-style-1')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.byWidgetPredicate((w) => cardGradient(w, 2, kCardSaffronDark, kCardIndiaGreenDark)), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      loc.dispose();
+      s.dispose();
+      buildTheme(false);
+    });
+
+    test('the look is kept in the saved preferences, and a bad value falls back into range', () {
+      final p = Prefs()..cardStyle = 2;
+      expect(Prefs.fromJson(p.toJson()).cardStyle, 2);
+      expect(Prefs.fromJson(<String, dynamic>{}).cardStyle, 0, reason: 'older saves have no look: orange and blue');
+      expect(Prefs.fromJson(<String, dynamic>{'cardStyle': 9}).cardStyle, 2);
+      expect(Prefs.fromJson(<String, dynamic>{'cardStyle': -3}).cardStyle, 0);
+    });
+
     testWidgets('night colours', (t) async {
       final (s, src, loc) = await home(t, dark: true);
       src.ctl.add(fx(17.4435, 78.3772, 12));
