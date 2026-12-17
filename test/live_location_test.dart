@@ -414,10 +414,11 @@ void main() {
       final d = w.decoration;
       if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
       final c = (d.gradient! as LinearGradient).colors;
-      return c.length == 2 && c.first == kCardOrange && c.last == kCardBlue;
+      // saffron into green, and no white anywhere in it
+      return c.first == kCardSaffron && c.last == kCardIndiaGreen && !c.any((x) => x == Colors.white);
     }
 
-    testWidgets('orange-to-blue card (the first design), the exact address with its accuracy, and a clock that shows seconds', (t) async {
+    testWidgets('saffron-to-green card (flag colours, no white), the exact address with its accuracy, and a clock that shows seconds', (t) async {
       final (s, src, loc) = await home(t);
       expect(find.byWidgetPredicate(isOrangeBlue), findsOneWidget);
       expect(find.descendant(of: find.byWidgetPredicate(isOrangeBlue), matching: find.byKey(const ValueKey('location-row'))), findsOneWidget);

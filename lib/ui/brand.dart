@@ -14,11 +14,20 @@ const kLogoGreen = Color(0xFF00725C);
 const kLogoGreenDeep = Color(0xFF004B3C);
 const kLogoSun = Color(0xFFF7DA01);
 
-/// The welcome card: the app's first design, orange running into blue (a deeper pair at night).
-const kCardOrange = Color(0xFFEA580C);
-const kCardBlue = Color(0xFF2563EB);
-const kCardOrangeDark = Color(0xFF9A3412);
-const kCardBlueDark = Color(0xFF1D4ED8);
+/// The welcome card: the Indian flag colours, saffron running into green with no white band (a deeper pair at night).
+/// The saffron is a notch deeper than the flag's own so the white greeting stays easy to read on it.
+const kCardSaffron = Color(0xFFF2800F);
+const kCardIndiaGreen = Color(0xFF138808);
+const kCardSaffronDark = Color(0xFFB45309);
+const kCardIndiaGreenDark = Color(0xFF0B5D05);
+
+/// Saffron on the top left, green on the bottom right, with only a short blend between them so the middle
+/// does not turn muddy.
+LinearGradient welcomeCardGradient(bool dark) {
+  final a = dark ? kCardSaffronDark : kCardSaffron;
+  final b = dark ? kCardIndiaGreenDark : kCardIndiaGreen;
+  return LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [a, a, b, b], stops: const [0, .4, .6, 1]);
+}
 
 /// Dark green-black that reads on the yellow (and on the lighter greens).
 const kBrandInk = Color(0xFF14301F);
