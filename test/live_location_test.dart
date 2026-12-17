@@ -409,10 +409,13 @@ void main() {
       return (s, src, loc);
     }
 
+    // the card itself (a rounded rectangle), not the little round dots of the toggle that show the same colours
+    bool isCard(BoxDecoration d) => d.shape == BoxShape.rectangle && d.borderRadius != null;
+
     bool isOrangeBlue(Widget w) {
       if (w is! Container) return false;
       final d = w.decoration;
-      if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
+      if (d is! BoxDecoration || !isCard(d) || d.gradient is! LinearGradient) return false;
       final c = (d.gradient! as LinearGradient).colors;
       return c.length == 2 && c.first == kCardOrange && c.last == kCardBlue;
     }
@@ -472,7 +475,7 @@ void main() {
     bool cardGradient(Widget w, int n, Color first, Color last) {
       if (w is! Container) return false;
       final d = w.decoration;
-      if (d is! BoxDecoration || d.gradient is! LinearGradient) return false;
+      if (d is! BoxDecoration || !isCard(d) || d.gradient is! LinearGradient) return false;
       final c = (d.gradient! as LinearGradient).colors;
       return c.length == n && c.first == first && c.last == last;
     }
