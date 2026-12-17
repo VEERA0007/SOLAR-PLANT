@@ -231,7 +231,7 @@ class _ShellState extends State<Shell> {
                 if (!_barShown) setState(() => _barShown = true);
                 state.setTab(vis[i]);
               },
-              items: [for (final i in vis) NavItem(_icons[i]!, tr(state.lang, _keys[i]!))],
+              items: [for (final i in vis) NavItem(_icons[i]!, tr(state.lang, _keys[i]!), ring: i == 1)],
             ),
           ),
         );

@@ -16,11 +16,13 @@ String navLabelRows(String label) {
   return i < 0 ? t : '${t.substring(0, i)}\n${t.substring(i + 1).trim()}';
 }
 
-/// One bottom tab (a Tabler line icon and its label).
+/// One bottom tab (a Tabler line icon and its label). [ring] marks the round tab (Estimator): it gets a ring
+/// round its icon while it is picked.
 class NavItem {
   final IconData icon;
   final String label;
-  const NavItem(this.icon, this.label);
+  final bool ring;
+  const NavItem(this.icon, this.label, {this.ring = false});
 }
 
 /// Keeps every tab alive (so a half-filled form is still there when you come back) but shows one at
@@ -92,13 +94,13 @@ class _TabStackState extends State<TabStack> with SingleTickerProviderStateMixin
   }
 }
 
-/// Floating bottom bar, in the style of a payments app: a rounded capsule with a yellow-to-green
-/// edge that sits a fixed distance above the bottom of the screen. Every tab is a line icon of the same size;
-/// the tab you are on gets a soft grey highlight, an orange icon and an orange label, and the highlight slides
-/// between tabs. The middle tab has no name: when it is picked its icon turns yellow on an orange circle.
+/// Floating bottom bar: a slim rounded capsule with a yellow-to-green edge that sits a fixed distance above the
+/// bottom of the screen. Every tab is a line icon of the same size with its name under it; the tab you are on turns
+/// orange (icon and name). The round Estimator tab gets a ring when it is picked: an orange-to-yellow circle round
+/// its icon, with the icon in yellow and no fill.
 ///
-/// Every tab, the middle one included, is built on the same two lines: the icons sit on one line, and every
-/// label starts on the line below.
+/// Every tab, the round one included, is built on the same two lines: the icons sit on one line, and every
+/// name starts on the line below, whether it takes one row or two ("Appliance" over "Analysis").
 class AppNavBar extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTap;
@@ -106,50 +108,45 @@ class AppNavBar extends StatelessWidget {
   const AppNavBar({super.key, required this.index, required this.onTap, required this.items});
 
   /// Height of the capsule, the gap between it and the screen edges, and the width of its coloured edge.
-  static const height = 74.0;
-  static const sideGap = 12.0;
+  static const height = 56.0;
+  static const sideGap = 18.0;
+  static const narrowSideGap = 14.0; // phones narrower than 380 px
   static const bottomGap = 12.0;
-  static const edge = 2.0;
-  static const centreSlotW = 68.0;
-  static const centreSize = 38.0;
-  static const pillH = 64.0;
-  static const _icon = 25.0;
-  // the line the icons sit on: its middle is the middle of every icon and of the round button
-  static const topPad = 5.0;
-  static const iconRowH = 38.0;
-  static const _labelGap = 0.0;
-  // room for two lines of label, so a two-word name (Appliance / Analysis) sits on two rows
-  static const _labelH = 27.0;
+  static const edge = 1.8;
+  static const maxWidth = 380.0;
+  static const iconSize = 20.0;
+  static const ringSize = 32.0;
+  static const ringBorder = 2.0;
+  // the line the icons sit on: its middle is the middle of every icon and of the ring
+  static const topPad = 2.0;
+  static const iconRowH = ringSize;
+  // room for two rows of name, so a two-word name sits on two rows and still starts on the same line
+  static const labelH = 20.0;
 
-  /// The tab that becomes the round button: the middle one when there is an odd number of tabs.
-  static int? centreOf(int count) => count >= 3 && count.isOdd ? count ~/ 2 : null;
+  /// The yellow-to-green edge of the capsule.
+  static const rim = [kBrandYellow, Color(0xFF84CC16), kBrandGreen];
 
-  /// Width of an ordinary tab's slot for a bar [inner] pixels wide.
-  static double slotWidth(double inner, int count) {
-    final c = centreOf(count);
-    return c == null ? inner / count : (inner - centreSlotW) / (count - 1);
-  }
-
-  /// Width of the highlight behind the picked tab.
-  static double pillWidth(double slot) => (slot - 6).clamp(40.0, 88.0).toDouble();
+  /// The ring round the picked Estimator icon.
+  static const ringColors = [Color(0xFFF97316), Color(0xFFF59E0B), Color(0xFFFACC15)];
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final w = MediaQuery.sizeOf(context).width;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final centre = centreOf(items.length);
+    final gap = w < 380 ? narrowSideGap : sideGap;
     final radius = (height + edge * 2) / 2;
     return Padding(
-      padding: EdgeInsets.fromLTRB(sideGap, 6, sideGap, bottomGap + bottom),
+      padding: EdgeInsets.fromLTRB(gap, 6, gap, bottomGap + bottom),
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(maxWidth: maxWidth),
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              gradient: const LinearGradient(colors: [kBrandYellow, kBrandGreen]),
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? .45 : .16), blurRadius: 18, offset: const Offset(0, 6))],
+              gradient: const LinearGradient(colors: rim),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? .46 : .11), blurRadius: 18, offset: const Offset(0, 6))],
             ),
             child: Padding(
               padding: const EdgeInsets.all(edge),
@@ -157,136 +154,17 @@ class AppNavBar extends StatelessWidget {
                 height: height,
                 decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(radius - edge)),
                 child: LayoutBuilder(builder: (context, box) {
-                  final slot = slotWidth(box.maxWidth, items.length);
-                  final fs = (slot / 8.4).clamp(9.5, 12.0).toDouble();
-                  final lefts = <double>[];
-                  var x = 0.0;
-                  for (var i = 0; i < items.length; i++) {
-                    lefts.add(x);
-                    x += i == centre ? centreSlotW : slot;
-                  }
-                  final pw = pillWidth(slot);
-                  final onCentre = index == centre;
-                  final pillLeft = lefts[index.clamp(0, items.length - 1)] + (slot - pw) / 2;
-                  return Stack(children: [
-                    AnimatedPositioned(
-                      duration: kTabAnim,
-                      curve: kTabCurve,
-                      left: pillLeft,
-                      top: (height - pillH) / 2,
-                      width: pw,
-                      height: pillH,
-                      child: AnimatedOpacity(
-                        duration: kTabAnim,
-                        opacity: onCentre ? 0 : 1,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: dark ? Colors.white.withValues(alpha: .10) : const Color(0xFFF1F1F1),
-                            borderRadius: BorderRadius.circular(pillH / 2),
-                          ),
-                        ),
-                      ),
-                    ),
-                    for (var i = 0; i < items.length; i++)
-                      Positioned(
-                        left: lefts[i],
-                        top: 0,
-                        bottom: 0,
-                        width: i == centre ? centreSlotW : slot,
-                        child: i == centre
-                            ? _CentreItem(item: items[i], selected: i == index, onTap: () => onTap(i))
-                            : _Item(item: items[i], selected: i == index, fontSize: fs, dark: dark, onTap: () => onTap(i)),
-                      ),
-                  ]);
+                  final slot = (box.maxWidth - 12) / items.length;
+                  final fs = (slot / 8.2).clamp(8.5, 10.0).toDouble();
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(children: [
+                      for (var i = 0; i < items.length; i++)
+                        Expanded(child: _Item(item: items[i], selected: i == index, fontSize: fs, dark: dark, onTap: () => onTap(i))),
+                    ]),
+                  );
                 }),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The middle tab. It is built exactly like the others (same icon, same size, same line, no name under it).
-/// Picking it puts the icon, in yellow, on an orange circle; the highlight that slides behind the other
-/// tabs stays out of its way.
-class _CentreItem extends StatelessWidget {
-  final NavItem item;
-  final bool selected;
-  final VoidCallback onTap;
-  const _CentreItem({required this.item, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final idle = Theme.of(context).colorScheme.onSurface.withValues(alpha: .82);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: item.label,
-      excludeSemantics: true,
-      child: Tooltip(
-        message: item.label,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Column(children: [
-            const SizedBox(height: AppNavBar.topPad),
-            SizedBox(
-              height: AppNavBar.iconRowH,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: kTabAnim,
-                  curve: kTabCurve,
-                  width: AppNavBar.centreSize,
-                  height: AppNavBar.centreSize,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: selected ? brandOrange(dark) : Colors.transparent),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: selected ? 1 : 0),
-                    duration: kTabAnim,
-                    curve: kTabCurve,
-                    builder: (context, v, _) => Icon(item.icon, size: AppNavBar._icon, color: Color.lerp(idle, kBrandYellow, v)),
-                  ),
-                ),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-/// A tab name under its icon: always the same box, so one row and two rows start on the same line.
-class _NavLabel extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final double fontSize;
-  final bool dark;
-  const _NavLabel({required this.label, required this.selected, required this.fontSize, required this.dark});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final idle = cs.onSurface.withValues(alpha: .82);
-    final orange = brandOrange(dark);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: SizedBox(
-        height: AppNavBar._labelH,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 220),
-              // Built on the ambient style so the app's font carries through the animation.
-              style: DefaultTextStyle.of(context).style.copyWith(fontSize: fontSize, height: 1.1, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? orange : idle),
-              textAlign: TextAlign.center,
-              // A name of two words goes on two rows: "Appliance" over "Analysis".
-              child: Text(navLabelRows(label), maxLines: 2, textAlign: TextAlign.center, textScaler: TextScaler.noScaling),
             ),
           ),
         ),
@@ -303,10 +181,43 @@ class _Item extends StatelessWidget {
   final VoidCallback onTap;
   const _Item({required this.item, required this.selected, required this.fontSize, required this.dark, required this.onTap});
 
+  Widget _icon(Color idle, Color orange) {
+    if (!item.ring) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: selected ? 1 : 0),
+        duration: kTabAnim,
+        curve: kTabCurve,
+        builder: (context, v, _) => Icon(item.icon, size: AppNavBar.iconSize, color: Color.lerp(idle, orange, v)),
+      );
+    }
+    // the round tab: a ring only while it is picked (orange running into yellow, no fill), the icon turns yellow
+    return AnimatedContainer(
+      duration: kTabAnim,
+      curve: kTabCurve,
+      width: AppNavBar.ringSize,
+      height: AppNavBar.ringSize,
+      padding: EdgeInsets.all(selected ? AppNavBar.ringBorder : 0),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: selected ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: AppNavBar.ringColors) : null,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(shape: BoxShape.circle, color: selected ? C.card : Colors.transparent),
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: selected ? 1 : 0),
+            duration: kTabAnim,
+            curve: kTabCurve,
+            builder: (context, v, _) => Icon(item.icon, size: AppNavBar.iconSize, color: Color.lerp(idle, kBrandYellow, v)),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final idle = cs.onSurface.withValues(alpha: .82);
+    final idle = Theme.of(context).colorScheme.onSurface.withValues(alpha: .82);
     final orange = brandOrange(dark);
     return Semantics(
       button: true,
@@ -315,22 +226,36 @@ class _Item extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppNavBar.pillH / 2),
+        borderRadius: BorderRadius.circular(AppNavBar.height / 2),
         child: Column(children: [
           const SizedBox(height: AppNavBar.topPad),
-          SizedBox(
-            height: AppNavBar.iconRowH,
-            child: Center(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: selected ? 1 : 0),
-                duration: kTabAnim,
-                curve: kTabCurve,
-                builder: (context, v, _) => Icon(item.icon, size: AppNavBar._icon, color: Color.lerp(idle, orange, v)),
+          SizedBox(height: AppNavBar.iconRowH, child: Center(child: _icon(idle, orange))),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: SizedBox(
+              height: AppNavBar.labelH,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    // Built on the ambient style so the app's font carries through the animation.
+                    style: DefaultTextStyle.of(context).style.copyWith(
+                          fontSize: fontSize,
+                          height: 1.05,
+                          letterSpacing: -.1,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                          color: selected ? orange : idle,
+                        ),
+                    textAlign: TextAlign.center,
+                    // A name of two words goes on two rows: "Appliance" over "Analysis".
+                    child: Text(navLabelRows(item.label), maxLines: 2, textAlign: TextAlign.center, textScaler: TextScaler.noScaling),
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(height: AppNavBar._labelGap),
-          _NavLabel(label: item.label, selected: selected, fontSize: fontSize, dark: dark),
         ]),
       ),
     );
