@@ -1,0 +1,100 @@
+name: server-setup-windows
+
+# Tries the laptop setup files on a real Windows machine. System changes (installs, firewall,
+# sleep) are only printed (SETUP_DRYRUN=1); the settings file, the helper scripts and the
+# server itself are run for real.
+on:
+  push:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-setup.yml'
+  workflow_dispatch:
+
+jobs:
+  setup-files:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Setup-Solar-Server.bat in test mode
+        shell: cmd
+        working-directory: server
+        run: |
+          set SETUP_DRYRUN=1
+          call Setup-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+          call Setup-Internet-Address.bat
+          if errorlevel 1 exit /b 1
+
+      - name: The settings file and data folder were made
+        shell: pwsh
+        working-directory: server
+        run: |
+          Get-Content .env | Select-String -Pattern '^(SOLAR_DATA_DIR|FIREBASE_PROJECT_ID|PORT)='
+          if (-not (Select-String -Path .env -Pattern '^SOLAR_DATA_DIR=.*setup-test-data\s*$' -Quiet)) { throw 'SOLAR_DATA_DIR was not written to .env' }
+          if (-not (Test-Path setup-test-data)) { throw 'the data folder was not created' }
+
+      - name: Answers with quotes, spaces and a last backslash
+        shell: cmd
+        working-directory: server
+        run: |
+          del .env
+          set SETUP_DRYRUN=1
+          set TEST_DATA="%CD%\data two\"
+          set "TEST_BACKUP=%CD%\backup one\"
+          set TEST_FBID=my-proj-123
+          call Setup-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+          type .env
+
+      - name: Those answers reached the settings file
+        shell: pwsh
+        working-directory: server
+        run: |
+          $e = Get-Content .env
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_DATA_DIR=.*\\data two$' })) { throw 'data folder line wrong' }
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_BACKUP_DIR=.*\\backup one$' })) { throw 'backup folder line wrong' }
+          if ($e -notcontains 'FIREBASE_PROJECT_ID=my-proj-123') { throw 'project id line wrong' }
+          if (-not (Test-Path 'data two')) { throw 'data folder not made' }
+          if (-not (Test-Path 'backup one')) { throw 'backup folder not made' }
+
+      - name: The helper scripts
+        shell: pwsh
+        working-directory: server
+        run: |
+          # set-env: replaces an existing line, adds a missing one, keeps the others
+          $t = Join-Path $env:RUNNER_TEMP 'x.env'
+          Set-Content $t @('# note', 'A=1', 'B=2')
+          ./scripts/set-env.ps1 -Key A -Value 'D:\Some Folder\Data' -Path $t
+          ./scripts/set-env.ps1 -Key C -Value 'x' -Path $t
+          $got = Get-Content $t
+          $got
+          if ($got -notcontains 'A=D:\Some Folder\Data') { throw 'A not replaced' }
+          if ($got -notcontains 'B=2') { throw 'B lost' }
+          if ($got -notcontains 'C=x') { throw 'C not added' }
+          if ($got -notcontains '# note') { throw 'comment lost' }
+          # startup shortcut
+          $dir = Join-Path $env:RUNNER_TEMP 'startup'
+          ./scripts/make-shortcut.ps1 -Target (Resolve-Path ./scripts/start-solar-server.bat).Path -Folder $dir
+          if (-not (Test-Path (Join-Path $dir 'Solar Plant server.lnk'))) { throw 'shortcut missing' }
+          # the laptop address (a build machine may have none, so only print it)
+          Write-Output ('LAN address: [' + (./scripts/lan-address.ps1) + ']')
+
+      - name: The server starts from that settings file and answers
+        shell: pwsh
+        working-directory: server
+        run: |
+          $p = Start-Process node -ArgumentList 'server.mjs' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 20 -and -not $ok; $i++) {
+              Start-Sleep -Seconds 1
+              try { $r = Invoke-RestMethod http://localhost:3000/api/health; $ok = [bool]$r.ok } catch { }
+            }
+            Get-Content out.txt
+            if (-not $ok) { Get-Content err.txt; throw 'the server did not answer' }
+            $a = Invoke-WebRequest http://localhost:3000/admin -UseBasicParsing
+            if ($a.StatusCode -ne 200) { throw 'admin page did not open' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }

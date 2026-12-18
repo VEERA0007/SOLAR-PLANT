@@ -74,16 +74,6 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    env:
-      # Live build: these repository variables (Settings > Secrets and variables > Actions > Variables)
-      # connect the app to Firebase sign-in and the company laptop server. Left empty, the build is the demo app.
-      ALLOW_CLEARTEXT: ${{ vars.ALLOW_CLEARTEXT }}
-      LIVE_DEFINES: >-
-        --dart-define=SERVER_URL=${{ vars.SERVER_URL }}
-        --dart-define=FIREBASE_API_KEY=${{ vars.FIREBASE_API_KEY || secrets.FIREBASE_API_KEY }}
-        --dart-define=FIREBASE_APP_ID=${{ vars.FIREBASE_APP_ID || secrets.FIREBASE_APP_ID }}
-        --dart-define=FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }}
-        --dart-define=FIREBASE_SENDER_ID=${{ vars.FIREBASE_SENDER_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -98,6 +88,18 @@ jobs:
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
           echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+      - name: Live settings
+        # Live build: the laptop server address and the Firebase values come from live-settings.env
+        # or from repository variables (Settings > Secrets and variables > Actions > Variables).
+        # Left empty, the build is the demo app.
+        env:
+          V_SERVER_URL: ${{ vars.SERVER_URL }}
+          V_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY || secrets.FIREBASE_API_KEY }}
+          V_FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID || secrets.FIREBASE_APP_ID }}
+          V_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          V_FIREBASE_SENDER_ID: ${{ vars.FIREBASE_SENDER_ID }}
+          V_ALLOW_CLEARTEXT: ${{ vars.ALLOW_CLEARTEXT }}
+        run: tools/live-settings.sh
       - name: Scaffold
         run: tools/scaffold.sh android
       - run: flutter pub get
