@@ -20,6 +20,12 @@ Phone app  --(Firebase SMS code)-->  Firebase
 
 ## Start it
 
+**Easiest (Windows):** double-click `Setup-Solar-Server.bat` in this folder. It does steps 1 to 4 below
+for you (and asks for the data folder, backup folder and Firebase Project ID). Then double-click
+`Setup-Internet-Address.bat` if staff must reach the laptop outside the office Wi-Fi.
+
+By hand:
+
 1. Install **Node.js LTS** (https://nodejs.org).
 2. In this folder copy `.env.example` to `.env` and set at least `FIREBASE_PROJECT_ID`
    (Firebase console > Project settings > Project ID). Optional but recommended:

@@ -8,6 +8,15 @@ This is the one-time setup that turns the demo app into the company app:
 
 Total: about 45 minutes. Do the steps in order.
 
+> **The easy way for the laptop (step 2):** copy the `server` folder to the laptop and double-click
+> `Setup-Solar-Server.bat`. It installs Node.js if needed, makes the settings file, lets phones on the
+> Wi-Fi reach the server, stops the laptop sleeping, starts the server with Windows and opens the admin
+> page. For staff outside the office Wi-Fi, then double-click `Setup-Internet-Address.bat` (Tailscale Funnel).
+>
+> **The easy way for the app (step 3):** instead of the GitHub Variables below you can type the same
+> values into `live-settings.env` in the repository root. None of them are passwords. Variables with the
+> same name, if any, win over the file.
+
 ## 1. Firebase (sign-in)
 
 1. Open https://console.firebase.google.com and **Add project** (or open the project you already use).
