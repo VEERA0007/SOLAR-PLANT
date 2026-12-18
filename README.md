@@ -1,6 +1,6 @@
 # Gen Solar - Solar Plant
 
-Built from the code of [Solar-Planner-Calculator](https://github.com/VEERA0007/Solar-Planner-Calculator) as a separate app.
+.
 The original repository is not changed. The **Solar Analysis tab is removed** in this app.
 
 ## Who can sign in
