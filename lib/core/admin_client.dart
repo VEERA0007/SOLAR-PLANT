@@ -35,8 +35,12 @@ class AdminClient {
       throw const ServerException(0, 'timeout', 'The server did not answer. Check that the laptop is on and you are on its network.');
     } on FormatException {
       throw const ServerException(0, 'bad_address', 'The server address is not valid.');
-    } catch (_) {
-      throw const ServerException(0, 'offline', 'Cannot reach the server. The admin portal works on the laptop or on its Wi-Fi network.');
+    } catch (e) {
+      // Android refuses plain http:// in builds made without the cleartext switch
+      if (e.toString().toLowerCase().contains('cleartext')) {
+        throw const ServerException(0, 'cleartext', 'This app build does not allow http:// addresses. Use an https:// address, or ask for a build made with ALLOW_CLEARTEXT.');
+      }
+      throw const ServerException(0, 'offline', 'Cannot reach the server. Check the address, that the laptop server is running, and that the phone is on the same Wi-Fi.');
     }
   }
 

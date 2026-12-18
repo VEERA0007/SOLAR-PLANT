@@ -121,7 +121,7 @@ class _LoginPageState extends State<LoginPage> {
   /// accepted the Admin Portal opens on top of this page.
   Future<void> _openAdminLoginDialog() async {
     final client = AdminClient(baseUrl: () => s.serverUrl, client: widget.adminHttp);
-    final ok = await showDialog<bool>(context: context, builder: (_) => _AdminPinDialog(client: client));
+    final ok = await showDialog<bool>(context: context, builder: (_) => _AdminPinDialog(client: client, state: s));
     if (ok == true && mounted) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminPortalPage(client: client)));
       await client.logout();
@@ -377,23 +377,30 @@ class _LoginPageState extends State<LoginPage> {
 /// long as the popup does (including while it fades away).
 class _AdminPinDialog extends StatefulWidget {
   final AdminClient client;
-  const _AdminPinDialog({required this.client});
+  final AppState state;
+  const _AdminPinDialog({required this.client, required this.state});
   @override
   State<_AdminPinDialog> createState() => _AdminPinDialogState();
 }
 
 class _AdminPinDialogState extends State<_AdminPinDialog> {
   final pin = TextEditingController();
+  late final TextEditingController server = TextEditingController(text: widget.state.serverUrl);
   String err = '';
   bool busy = false;
 
   @override
   void dispose() {
     pin.dispose();
+    server.dispose();
     super.dispose();
   }
 
   Future<void> _signIn() async {
+    if (normalizeServerUrl(server.text).isEmpty) {
+      setState(() => err = 'Enter the laptop server address first, for example http://192.168.1.20:3000');
+      return;
+    }
     if (pin.text.trim().isEmpty) {
       setState(() => err = 'Enter the Admin PIN.');
       return;
@@ -402,6 +409,8 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
       busy = true;
       err = '';
     });
+    // the address typed here is remembered, so the next time only the PIN is needed
+    await widget.state.setServerUrl(server.text);
     try {
       await widget.client.login(pin.text);
       if (mounted) Navigator.pop(context, true);
@@ -426,16 +435,26 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
         width: 360,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(
+            key: const Key('admin-server'),
+            controller: server,
+            autofocus: widget.state.serverUrl.isEmpty,
+            keyboardType: TextInputType.url,
+            enabled: !busy,
+            textInputAction: TextInputAction.next,
+            decoration: plainField().copyWith(labelText: 'Laptop server address', hintText: 'http://192.168.1.20:3000'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
             key: const Key('admin-pin'),
             controller: pin,
-            autofocus: true,
+            autofocus: widget.state.serverUrl.isNotEmpty,
             obscureText: true,
             enabled: !busy,
             onSubmitted: (_) => _signIn(),
             decoration: plainField().copyWith(labelText: 'Admin PIN'),
           ),
           const SizedBox(height: 8),
-          Text('The admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
+          Text('The address and admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
           if (err.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(err, key: const Key('admin-error'), style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),

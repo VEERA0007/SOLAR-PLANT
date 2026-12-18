@@ -294,10 +294,50 @@ void main() {
     expect(find.text('SOLAR PLANT'), findsOneWidget);
   });
 
-  testWidgets('without a server address the popup says so', (t) async {
+  testWidgets('without a server address the popup asks for it instead of failing', (t) async {
     final s = await _state(t, url: '');
+    final fake = _AdminFake();
+    _phone(t);
+    await t.pumpWidget(_app(LoginPage(state: s, adminHttp: fake.client)));
+    await t.pump();
+    for (var i = 0; i < 5; i++) {
+      await t.tap(find.byKey(const Key('login-logo')));
+    }
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('admin-server')), findsOneWidget);
+    // the PIN alone is not enough: the popup says what is missing and sends nothing
+    await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
+    await t.tap(find.text('Sign In'));
+    await _loaded(t, 4);
+    expect(find.textContaining('laptop server address first'), findsOneWidget);
+    expect(fake.calls, isEmpty);
+
+    // with the address typed in, the same PIN opens the portal and the address is remembered
+    await t.enterText(find.byKey(const Key('admin-server')), '192.168.1.20:3000');
+    await t.tap(find.text('Sign In'));
+    await _loaded(t);
+    expect(find.text('Admin Portal'), findsOneWidget);
+    expect(s.serverUrl, 'http://192.168.1.20:3000');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the saved address is already in the popup, only the PIN is needed', (t) async {
+    final s = await _state(t);
     _phone(t);
     await t.pumpWidget(_app(LoginPage(state: s, adminHttp: _AdminFake().client)));
+    await t.pump();
+    for (var i = 0; i < 5; i++) {
+      await t.tap(find.byKey(const Key('login-logo')));
+    }
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.widgetWithText(TextField, 'http://laptop:4000'), findsOneWidget);
+  });
+
+  testWidgets('a phone that blocks http:// gets a plain explanation', (t) async {
+    final s = await _state(t);
+    final blocked = MockClient((req) async => throw const SocketException('Cleartext HTTP traffic to laptop not permitted'));
+    _phone(t);
+    await t.pumpWidget(_app(LoginPage(state: s, adminHttp: blocked)));
     await t.pump();
     for (var i = 0; i < 5; i++) {
       await t.tap(find.byKey(const Key('login-logo')));
@@ -306,7 +346,7 @@ void main() {
     await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
     await t.tap(find.text('Sign In'));
     await _loaded(t, 4);
-    expect(find.textContaining('server address is not set'), findsOneWidget);
+    expect(find.textContaining('does not allow http://'), findsOneWidget);
   });
 
   testWidgets('people: add, block, delete', (t) async {
