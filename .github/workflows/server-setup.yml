@@ -34,6 +34,30 @@ jobs:
           if (-not (Select-String -Path .env -Pattern '^SOLAR_DATA_DIR=.*setup-test-data\s*$' -Quiet)) { throw 'SOLAR_DATA_DIR was not written to .env' }
           if (-not (Test-Path setup-test-data)) { throw 'the data folder was not created' }
 
+      - name: Answers with quotes, spaces and a last backslash
+        shell: cmd
+        working-directory: server
+        run: |
+          del .env
+          set SETUP_DRYRUN=1
+          set TEST_DATA="%CD%\data two\"
+          set "TEST_BACKUP=%CD%\backup one\"
+          set TEST_FBID=my-proj-123
+          call Setup-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+          type .env
+
+      - name: Those answers reached the settings file
+        shell: pwsh
+        working-directory: server
+        run: |
+          $e = Get-Content .env
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_DATA_DIR=.*\\data two$' })) { throw 'data folder line wrong' }
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_BACKUP_DIR=.*\\backup one$' })) { throw 'backup folder line wrong' }
+          if ($e -notcontains 'FIREBASE_PROJECT_ID=my-proj-123') { throw 'project id line wrong' }
+          if (-not (Test-Path 'data two')) { throw 'data folder not made' }
+          if (-not (Test-Path 'backup one')) { throw 'backup folder not made' }
+
       - name: The helper scripts
         shell: pwsh
         working-directory: server

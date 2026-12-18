@@ -61,12 +61,17 @@ echo.
 echo Firebase Project ID. Just press Enter to skip, it can be added later.
 if not defined DRY set /p "FBID=Project ID: "
 
+rem the automatic test gives its answers here instead of typing them
+if defined DRY set "DATA=%CD%\setup-test-data"
+if defined DRY if defined TEST_DATA set "DATA=%TEST_DATA%"
+if defined DRY if defined TEST_BACKUP set "BACKUP=%TEST_BACKUP%"
+if defined DRY if defined TEST_FBID set "FBID=%TEST_FBID%"
+
 rem take away quotes and a last backslash the person may have typed
-set "DATA=%DATA:"=%"
-set "BACKUP=%BACKUP:"=%"
+if defined DATA set "DATA=%DATA:"=%"
+if defined BACKUP set "BACKUP=%BACKUP:"=%"
 if defined DATA if "%DATA:~-1%"=="\" set "DATA=%DATA:~0,-1%"
 if defined BACKUP if "%BACKUP:~-1%"=="\" set "BACKUP=%BACKUP:~0,-1%"
-if defined DRY set "DATA=%CD%\setup-test-data"
 
 if not exist "%DATA%" mkdir "%DATA%"
 call :setenv SOLAR_DATA_DIR "%DATA%"
