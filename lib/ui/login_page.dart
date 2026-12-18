@@ -49,7 +49,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     if (normalizeServerUrl(s.serverUrl).isEmpty) {
-      setState(() => error = 'Set the server address first (tap "Server" below).');
+      setState(() => error = 'This app is not connected to the company server yet. Please ask your admin.');
       return;
     }
     setState(() {
@@ -125,31 +125,6 @@ class _LoginPageState extends State<LoginPage> {
     if (ok == true && mounted) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminPortalPage(client: client)));
       await client.logout();
-    }
-  }
-
-  Future<void> _editServer() async {
-    final c = TextEditingController(text: s.serverUrl);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Server address'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          TextField(controller: c, autofocus: true, keyboardType: TextInputType.url, decoration: plainField().copyWith(hintText: 'https://solar.example.com')),
-          const SizedBox(height: 8),
-          Text('The address of the company laptop server, given by the office.', style: TextStyle(color: C.mute, fontSize: 12.5)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
-      ),
-    );
-    final v = c.text;
-    c.dispose();
-    if (ok == true) {
-      await s.setServerUrl(v);
-      if (mounted) setState(() => error = '');
     }
   }
 
@@ -355,12 +330,6 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 6),
                     Text('Coming soon', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
-                    if (_live)
-                      TextButton.icon(
-                        onPressed: busy ? null : _editServer,
-                        icon: const Icon(Icons.dns_outlined, size: 16),
-                        label: Text(s.serverUrl.isEmpty ? 'Server: not set' : 'Server: ${s.serverUrl}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ),
                   ]),
                 ),
               ]),
@@ -373,7 +342,7 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 
-/// The popup: one field for the Admin PIN, Cancel and Sign In. It owns its text box, so the box lives exactly as
+/// The popup: the laptop server address, the admin e-mail and password, Cancel and Sign In. It owns its text box, so the box lives exactly as
 /// long as the popup does (including while it fades away).
 class _AdminPinDialog extends StatefulWidget {
   final AdminClient client;
@@ -384,6 +353,7 @@ class _AdminPinDialog extends StatefulWidget {
 }
 
 class _AdminPinDialogState extends State<_AdminPinDialog> {
+  final email = TextEditingController();
   final pin = TextEditingController();
   late final TextEditingController server = TextEditingController(text: widget.state.serverUrl);
   String err = '';
@@ -391,6 +361,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
 
   @override
   void dispose() {
+    email.dispose();
     pin.dispose();
     server.dispose();
     super.dispose();
@@ -401,24 +372,28 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
       setState(() => err = 'Enter the laptop server address first, for example http://192.168.1.20:3000');
       return;
     }
+    if (email.text.trim().isEmpty) {
+      setState(() => err = 'Enter the admin e-mail.');
+      return;
+    }
     if (pin.text.trim().isEmpty) {
-      setState(() => err = 'Enter the Admin PIN.');
+      setState(() => err = 'Enter the admin password.');
       return;
     }
     setState(() {
       busy = true;
       err = '';
     });
-    // the address typed here is remembered, so the next time only the PIN is needed
+    // the address typed here is remembered, so the next time only the e-mail and password are needed
     await widget.state.setServerUrl(server.text);
     try {
-      await widget.client.login(pin.text);
+      await widget.client.login(email.text, pin.text);
       if (mounted) Navigator.pop(context, true);
     } on ServerException catch (e) {
       if (!mounted) return;
       setState(() {
         busy = false;
-        err = e.code == 'wrong_password' ? 'Wrong Admin PIN.' : e.message;
+        err = e.message;
       });
     }
   }
@@ -445,16 +420,25 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
           ),
           const SizedBox(height: 10),
           TextField(
-            key: const Key('admin-pin'),
-            controller: pin,
+            key: const Key('admin-email'),
+            controller: email,
             autofocus: widget.state.serverUrl.isNotEmpty,
+            keyboardType: TextInputType.emailAddress,
+            enabled: !busy,
+            textInputAction: TextInputAction.next,
+            decoration: plainField().copyWith(labelText: 'Admin e-mail'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('admin-password'),
+            controller: pin,
             obscureText: true,
             enabled: !busy,
             onSubmitted: (_) => _signIn(),
-            decoration: plainField().copyWith(labelText: 'Admin PIN'),
+            decoration: plainField().copyWith(labelText: 'Admin password'),
           ),
           const SizedBox(height: 8),
-          Text('The address and admin password of the laptop server. Works on the laptop or its Wi-Fi network.', style: TextStyle(color: C.mute, fontSize: 12)),
+          Text('The address, e-mail and password of the company laptop server. Only the admin needs this.', style: TextStyle(color: C.mute, fontSize: 12)),
           if (err.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(err, key: const Key('admin-error'), style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),

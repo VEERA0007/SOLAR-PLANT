@@ -56,13 +56,18 @@ Total: about 45 minutes. Do the steps in order.
    - `SOLAR_DATA_DIR` = a folder on the laptop's storage, e.g. `D:\SolarPlantData`
    - `SOLAR_BACKUP_DIR` = a folder on a **second drive**, e.g. `E:\SolarPlantBackup`
 4. Double-click `server\scripts\start-solar-server.bat`. Leave the window open.
-5. Open `http://localhost:3000/admin` on the laptop and choose the admin password.
+5. Open `http://localhost:3000/admin` on the laptop and choose the **admin e-mail and password** (the single admin
+   login; staff and customers never see it). In the app, the admin signs in by tapping the logo on the login page
+   5 times and typing the same e-mail and password.
 6. In the admin page:
    - **Office location**: paste the coordinates of the office door (Google Maps: right-click the door, click the numbers)
      and set the radius (50 m by default). Until you do this, the built-in default
      (Hyderabad Regional Office, 17.4126, 78.4398) is used.
    - **People**: add every employee and customer by mobile number, set designation, tick **Manager** for approvers.
+     Salary and designation are set here too; only the admin can see or change them.
      (Or **Backup and import** > import the old TypeScript app's `local-solar-directory.json`.)
+   - **Salary**: pick a month to see each employee's pay (leave without pay and half days deducted, bonus or
+     deduction added), and download it as an Excel sheet.
    - **Hierarchy**: put the real names against each designation.
 7. Make the laptop reachable (see `server/README.md`, "Reaching the laptop from outside the office"):
    - same Wi-Fi only: `http://<laptop address>:3000`

@@ -54,6 +54,16 @@ export class Store {
     }
   }
 
+  /** Size and last-change time of a file in the data folder, or null. */
+  async stat(rel) {
+    try {
+      const st = await fs.stat(this.abs(rel));
+      return { size: st.size, mtimeIso: st.mtime.toISOString() };
+    } catch {
+      return null;
+    }
+  }
+
   async readJson(rel, fallback = null) {
     const buf = await this.readBytes(rel);
     if (!buf) return fallback;
