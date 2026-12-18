@@ -4,9 +4,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { AuthError } from './firebase.mjs';
-import { cleanId, normalizeMobile, publicUser, sanitizeHierarchy, sanitizeOffice, sanitizeUser, str } from './validate.mjs';
+import { cleanId, normalizeEmail, normalizeMobile, num, publicUser, sanitizeHierarchy, sanitizeOffice, sanitizeUser, str } from './validate.mjs';
 import { decide, syncOwn, teamItems } from './sync.mjs';
 import { importTsDirectory } from './import-ts.mjs';
+import { buildDataWorkbook, buildSalaryWorkbook, istMonth, loadAll, salarySheetFor, writeExcelFiles } from './export.mjs';
+import { isMonth } from './salary.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, '..', 'public');
@@ -159,6 +161,21 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     return derived.length === stored.length && crypto.timingSafeEqual(derived, stored);
   }
 
+  function sha(text) {
+    return crypto.createHash('sha256').update(String(text)).digest();
+  }
+
+  /** The admin e-mail, from .env or from the first-time setup. '' on an old install that never set one. */
+  function adminEmail() {
+    return config.adminEmail || (db.dir.adminAuth && db.dir.adminAuth.email) || '';
+  }
+
+  function checkAdminEmail(email) {
+    const want = adminEmail();
+    if (!want) return true;
+    return crypto.timingSafeEqual(sha(normalizeEmail(email)), sha(want));
+  }
+
   function issueAdminToken() {
     const t = now();
     for (const [k, v] of adminSessions) if (v < t) adminSessions.delete(k);
@@ -191,6 +208,8 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       snapshots: (await store.listSnapshots()).slice(0, 20),
       serverVersion: config.version,
       firebaseProjectId: config.firebaseProjectId,
+      adminEmail: adminEmail(),
+      excel: await store.stat('excel/Solar Plant data.xlsx'),
       time: new Date(now()).toISOString(),
     };
   }
@@ -327,7 +346,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     adminLocalOnly(req);
 
     if (method === 'GET' && p === '/api/admin/status') {
-      return send(res, 200, { ok: true, adminConfigured: Boolean(config.adminPassword || db.dir.adminAuth) });
+      return send(res, 200, { ok: true, adminConfigured: Boolean(config.adminPassword || db.dir.adminAuth), emailRequired: Boolean(adminEmail()) });
     }
 
     if (method === 'POST' && p === '/api/admin/setup') {
@@ -335,9 +354,11 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       if (config.adminPassword || db.dir.adminAuth) throw new HttpError(409, 'already_set', 'The admin password is already set.');
       const body = await readJsonBody(req);
       const pw = typeof body.password === 'string' ? body.password.trim() : '';
+      const email = normalizeEmail(body.email);
+      if (!email) throw new HttpError(400, 'bad_email', 'Enter the admin e-mail address, for example name@company.com.');
       if (pw.length < 8 || pw.length > 128) throw new HttpError(400, 'weak_password', 'Choose a password of 8 to 128 characters.');
       await db.mutateDirectory((dir) => {
-        dir.adminAuth = { ...scryptHash(pw), createdAtIso: new Date(now()).toISOString() };
+        dir.adminAuth = { ...scryptHash(pw), email, createdAtIso: new Date(now()).toISOString() };
       });
       return send(res, 200, { ok: true, ...issueAdminToken() });
     }
@@ -346,8 +367,11 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       limit('adminlogin:' + clientKey(req), 15, 10 * 60000);
       const body = await readJsonBody(req);
       const pw = typeof body.password === 'string' ? body.password.trim() : '';
-      if (!config.adminPassword && !db.dir.adminAuth) throw new HttpError(409, 'needs_setup', 'Set the admin password first.');
-      if (!pw || !checkAdminPassword(pw)) throw new HttpError(401, 'wrong_password', 'Wrong admin password.');
+      if (!config.adminPassword && !db.dir.adminAuth) throw new HttpError(409, 'needs_setup', 'Set the admin e-mail and password first.');
+      // both are always checked, so the answer does not say which one was wrong
+      const passwordOk = Boolean(pw) && checkAdminPassword(pw);
+      const emailOk = checkAdminEmail(typeof body.email === 'string' ? body.email : '');
+      if (!passwordOk || !emailOk) throw new HttpError(401, 'wrong_login', 'Wrong admin e-mail or password.');
       return send(res, 200, { ok: true, ...issueAdminToken() });
     }
 
@@ -442,6 +466,80 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
         if (buf) return send(res, 200, buf, { 'Content-Type': EXT_MIME[ext], 'Cache-Control': 'no-store' });
       }
       throw new HttpError(404, 'not_found', 'No picture.');
+    }
+
+    if (method === 'PUT' && p === '/api/admin/account') {
+      const body = await readJsonBody(req);
+      const wantsEmail = typeof body.email === 'string' && body.email.trim() !== '';
+      const wantsPassword = typeof body.newPassword === 'string' && body.newPassword !== '';
+      if (config.adminPassword && wantsPassword) {
+        throw new HttpError(400, 'set_in_env', "The admin password is set in the server's .env file (ADMIN_PASSWORD). Change it there.");
+      }
+      if (config.adminEmail && wantsEmail) {
+        throw new HttpError(400, 'set_in_env', "The admin e-mail is set in the server's .env file (ADMIN_EMAIL). Change it there.");
+      }
+      const email = wantsEmail ? normalizeEmail(body.email) : '';
+      if (wantsEmail && !email) throw new HttpError(400, 'bad_email', 'That does not look like an e-mail address.');
+      if (wantsPassword) {
+        const cur = typeof body.currentPassword === 'string' ? body.currentPassword.trim() : '';
+        const next = body.newPassword.trim();
+        if (!cur || !checkAdminPassword(cur)) throw new HttpError(401, 'wrong_login', 'The current password is wrong.');
+        if (next.length < 8 || next.length > 128) throw new HttpError(400, 'weak_password', 'Choose a password of 8 to 128 characters.');
+        await db.mutateDirectory((dir) => {
+          dir.adminAuth = { ...(dir.adminAuth || {}), ...scryptHash(next), changedAtIso: new Date(now()).toISOString() };
+        });
+      }
+      if (wantsEmail) {
+        await db.mutateDirectory((dir) => {
+          dir.adminAuth = { ...(dir.adminAuth || {}), email };
+        });
+      }
+      return send(res, 200, { ok: true, adminEmail: adminEmail() });
+    }
+
+    if (method === 'GET' && p === '/api/admin/salary') {
+      const q = url.searchParams.get('month') || '';
+      const month = isMonth(q) ? q : istMonth(now());
+      const sheet = salarySheetFor(db, await loadAll(db), month, now());
+      return send(res, 200, { ok: true, ...sheet });
+    }
+
+    if (method === 'PUT' && p === '/api/admin/salary/adjust') {
+      const body = await readJsonBody(req);
+      const month = typeof body.month === 'string' ? body.month : '';
+      const mobile = normalizeMobile(body.mobile || '');
+      if (!isMonth(month)) throw new HttpError(400, 'bad_month', 'Month must look like 2026-12.');
+      const person = db.user(mobile);
+      if (!person || person.role !== 'employee') throw new HttpError(400, 'bad_employee', 'That employee is not in the directory.');
+      const adjustment = Math.round(num(body.adjustment, -100000000, 100000000, 0));
+      const note = str(body.note, 120);
+      await db.mutateDirectory((dir) => {
+        dir.salaryAdj = dir.salaryAdj && typeof dir.salaryAdj === 'object' ? dir.salaryAdj : {};
+        const m = (dir.salaryAdj[month] = dir.salaryAdj[month] || {});
+        if (adjustment === 0 && !note) delete m[mobile];
+        else m[mobile] = { adjustment, note };
+        if (!Object.keys(m).length) delete dir.salaryAdj[month];
+      });
+      const sheet = salarySheetFor(db, await loadAll(db), month, now());
+      return send(res, 200, { ok: true, ...sheet });
+    }
+
+    if (method === 'POST' && p === '/api/admin/export') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await writeExcelFiles(db, store, { month: typeof body.month === 'string' ? body.month : '', nowMs: now() });
+      return send(res, 200, { ok: true, ...result, dataDir: store.dataDir, backupDir: store.backupDir });
+    }
+
+    m = /^\/api\/admin\/export\/(data|salary)\.xlsx$/.exec(p);
+    if (method === 'GET' && m) {
+      const month = url.searchParams.get('month') || '';
+      const built = m[1] === 'data' ? await buildDataWorkbook(db, { month, nowMs: now() }) : await buildSalaryWorkbook(db, { month, nowMs: now() });
+      const fileName = m[1] === 'data' ? 'Solar Plant data.xlsx' : `Salary ${built.month}.xlsx`;
+      return send(res, 200, built.buffer, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="${fileName}"`,
+        'Cache-Control': 'no-store',
+      });
     }
 
     if (method === 'POST' && p === '/api/admin/snapshot') {

@@ -13,8 +13,8 @@ async function addEmployee(s, adminToken, mobile, extra = {}) {
 }
 
 async function adminLogin(s) {
-  const r = await s.call('POST', '/api/admin/setup', { body: { password: 'a-long-password' } });
-  assert.equal(r.status, 200);
+  const r = await s.call('POST', '/api/admin/setup', { body: { email: 'Admin@Company.com', password: 'a-long-password' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
   return r.data.token;
 }
 
@@ -259,11 +259,19 @@ test('admin console: local only, password setup and login, then people, office a
     assert.equal(viaProxy.status, 403);
 
     assert.equal((await s.call('GET', '/api/admin/status')).data.adminConfigured, false);
-    assert.equal((await s.call('POST', '/api/admin/setup', { body: { password: 'short' } })).status, 400);
+    assert.equal((await s.call('POST', '/api/admin/setup', { body: { email: 'admin@company.com', password: 'short' } })).status, 400);
+    assert.equal((await s.call('POST', '/api/admin/setup', { body: { email: 'not-an-email', password: 'a-long-password' } })).status, 400);
+    assert.equal((await s.call('POST', '/api/admin/setup', { body: { password: 'a-long-password' } })).status, 400);
     const token = await adminLogin(s);
-    assert.equal((await s.call('POST', '/api/admin/setup', { body: { password: 'another-long-one' } })).status, 409);
-    assert.equal((await s.call('POST', '/api/admin/login', { body: { password: 'wrong-password' } })).status, 401);
-    assert.equal((await s.call('POST', '/api/admin/login', { body: { password: 'a-long-password' } })).status, 200);
+    assert.equal((await s.call('GET', '/api/admin/status')).data.emailRequired, true);
+    assert.equal((await s.call('POST', '/api/admin/setup', { body: { email: 'x@y.com', password: 'another-long-one' } })).status, 409);
+    // e-mail AND password are both needed; the e-mail is not case sensitive; the answer never says which one was wrong
+    const bad1 = await s.call('POST', '/api/admin/login', { body: { email: 'admin@company.com', password: 'wrong-password' } });
+    const bad2 = await s.call('POST', '/api/admin/login', { body: { email: 'other@company.com', password: 'a-long-password' } });
+    const bad3 = await s.call('POST', '/api/admin/login', { body: { password: 'a-long-password' } });
+    assert.deepEqual([bad1.status, bad2.status, bad3.status], [401, 401, 401]);
+    assert.equal(bad1.data.message, bad2.data.message);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: ' ADMIN@company.com ', password: 'a-long-password' } })).status, 200);
     assert.equal((await s.call('GET', '/api/admin/overview')).status, 401);
 
     const ov = await s.call('GET', '/api/admin/overview', { admin: token });
@@ -372,7 +380,7 @@ test('too many wrong admin passwords are slowed down, and a huge upload is refus
   try {
     await adminLogin(s);
     let last = 0;
-    for (let i = 0; i < 17; i++) last = (await s.call('POST', '/api/admin/login', { body: { password: 'nope-nope-nope' } })).status;
+    for (let i = 0; i < 17; i++) last = (await s.call('POST', '/api/admin/login', { body: { email: 'admin@company.com', password: 'nope-nope-nope' } })).status;
     assert.equal(last, 429);
     const big = await s.call('POST', '/api/sync', { token: makeToken({ phone: MANAGER }), body: { push: { leads: [{ id: 'x', name: 'y'.repeat(5000) }] } } });
     assert.equal(big.status, 413);
@@ -427,6 +435,142 @@ test('the admin console can fetch a check-in photo', async () => {
     assert.equal(r.headers.get('content-type'), 'image/jpeg');
     const noAuth = await fetch(s.base + '/api/admin/photo/9533334645/att-ph1');
     assert.equal(noAuth.status, 401);
+  } finally {
+    await s.close();
+  }
+});
+
+test('salary: only the admin console sees it, the sheet is worked out from approved leaves and bills', async () => {
+  const s = await startTestServer({ now: () => Date.parse('2026-12-18T06:00:00Z') });
+  try {
+    const token = await adminLogin(s);
+    await addEmployee(s, token, '9876543210', { salary: 36000, joined: '2026-01-01' });
+    // a phone never gets the salary; an update without it keeps it
+    const sess = await s.call('GET', '/api/session', { token: makeToken({ phone: '+919876543210' }) });
+    assert.equal(sess.data.user.salary, undefined);
+    await s.call('PUT', '/api/admin/users', { admin: token, body: { mobile: '9876543210', role: 'employee', name: 'Renamed' } });
+    const ov = await s.call('GET', '/api/admin/overview', { admin: token });
+    assert.equal(ov.data.users.find((u) => u.mobile === '9876543210').salary, 36000);
+
+    const phone = makeToken({ phone: '+919876543210' });
+    await s.call('POST', '/api/sync', { token: phone, body: { push: {
+      attendance: [att('a1', OFFICE.lat, OFFICE.lng, { day: '2026-11-03' })],
+      leaves: [{ id: 'l1', type: 'Loss of pay', from: '2026-11-05', to: '2026-11-06', reason: 'x', status: 'Pending' }, { id: 'l2', type: 'Casual leave', from: '2026-11-09', to: '2026-11-09', reason: 'y', status: 'Pending' }],
+      tours: [{ id: 't1', date: '2026-11-04', site: 'Site', km: 10, amount: 800, category: 'Travel / fuel', status: 'Submitted' }],
+    } } });
+    // nothing is taken off until the requests are approved
+    let sheet = await s.call('GET', '/api/admin/salary?month=2026-11', { admin: token });
+    assert.equal(sheet.status, 200);
+    assert.equal(sheet.data.rows.find((r) => r.mobile === '9876543210').deduction, 0);
+    assert.equal((await s.call('POST', '/api/admin/decide', { admin: token, body: { kind: 'leaves', owner: '9876543210', id: 'l1', status: 'Approved' } })).status, 200);
+    assert.equal((await s.call('POST', '/api/admin/decide', { admin: token, body: { kind: 'leaves', owner: '9876543210', id: 'l2', status: 'Approved' } })).status, 200);
+    assert.equal((await s.call('POST', '/api/admin/decide', { admin: token, body: { kind: 'tours', owner: '9876543210', id: 't1', status: 'Approved' } })).status, 200);
+    sheet = await s.call('GET', '/api/admin/salary?month=2026-11', { admin: token });
+    let r = sheet.data.rows.find((x) => x.mobile === '9876543210');
+    assert.equal(r.perDay, 1200);
+    assert.equal(r.deduction, 2400);
+    assert.equal(r.tourToReimburse, 800);
+    assert.equal(r.netSalary, 33600);
+    assert.equal(r.totalToPay, 34400);
+
+    // an adjustment for the month, then removed again
+    assert.equal((await s.call('PUT', '/api/admin/salary/adjust', { admin: token, body: { month: '2026-11', mobile: '9876543210', adjustment: -600, note: 'Advance' } })).status, 200);
+    sheet = await s.call('GET', '/api/admin/salary?month=2026-11', { admin: token });
+    r = sheet.data.rows.find((x) => x.mobile === '9876543210');
+    assert.equal(r.netSalary, 33000);
+    assert.equal(r.adjustmentNote, 'Advance');
+    assert.equal((await s.call('PUT', '/api/admin/salary/adjust', { admin: token, body: { month: '2026-13', mobile: '9876543210', adjustment: 1 } })).status, 400);
+    assert.equal((await s.call('PUT', '/api/admin/salary/adjust', { admin: token, body: { month: '2026-11', mobile: '9999999999', adjustment: 1 } })).status, 400);
+    await s.call('PUT', '/api/admin/salary/adjust', { admin: token, body: { month: '2026-11', mobile: '9876543210', adjustment: 0, note: '' } });
+    const saved = JSON.parse(await fs.readFile(path.join(s.config.dataDir, 'directory.json'), 'utf8'));
+    assert.deepEqual(saved.salaryAdj, {});
+
+    // the salary needs the admin sign-in
+    assert.equal((await s.call('GET', '/api/admin/salary?month=2026-11')).status, 401);
+  } finally {
+    await s.close();
+  }
+});
+
+test('Excel files: written into the data and backup folders, downloadable by the admin only', async () => {
+  const s = await startTestServer({ now: () => Date.parse('2026-12-18T06:00:00Z') });
+  try {
+    const token = await adminLogin(s);
+    await addEmployee(s, token, '9876543210', { salary: 30000 });
+    const phone = makeToken({ phone: '+919876543210' });
+    await s.call('POST', '/api/sync', { token: phone, body: { push: {
+      attendance: [att('a1', OFFICE.lat, OFFICE.lng, { day: '2026-12-08' })],
+      leads: [{ id: 'ld1', name: 'Ravi & Sons', mobile: '9000011111', stage: 'New', kwp: 5 }],
+    } } });
+
+    const made = await s.call('POST', '/api/admin/export', { admin: token, body: { month: '2026-12' } });
+    assert.equal(made.status, 200, JSON.stringify(made.data));
+    assert.deepEqual(made.data.files, ['excel/Solar Plant data.xlsx', 'excel/Salary 2026-12.xlsx']);
+    for (const root of [s.config.dataDir, s.config.backupDir]) {
+      const file = await fs.readFile(path.join(root, 'excel', 'Solar Plant data.xlsx'));
+      assert.equal(file.subarray(0, 2).toString(), 'PK');
+    }
+
+    const dl = await s.call('GET', '/api/admin/export/data.xlsx?month=2026-12', { admin: token });
+    assert.equal(dl.status, 200);
+    assert.match(dl.headers.get('content-type'), /spreadsheetml\.sheet/);
+    assert.match(dl.headers.get('content-disposition'), /attachment; filename="Solar Plant data.xlsx"/);
+    const { unzip } = await import('../src/xlsx.mjs');
+    const parts = unzip(dl.data);
+    const wb = parts['xl/workbook.xml'].toString();
+    for (const name of ['People', 'Attendance', 'Leaves', 'Tour bills', 'Leads', 'Quotations', 'Salary 2026-12']) assert.ok(wb.includes(`name="${name}"`), name);
+    const sheets = Object.keys(parts).filter((n) => n.startsWith('xl/worksheets/')).map((n) => parts[n].toString()).join('\n');
+    assert.ok(sheets.includes('Ravi &amp; Sons'));
+    assert.ok(sheets.includes('2026-12-08'));
+
+    const sal = await s.call('GET', '/api/admin/export/salary.xlsx?month=2026-12', { admin: token });
+    assert.match(sal.headers.get('content-disposition'), /Salary 2026-12\.xlsx/);
+    assert.equal((await s.call('GET', '/api/admin/export/data.xlsx')).status, 401);
+    assert.equal((await s.call('POST', '/api/admin/export', { body: {} })).status, 401);
+    // a phone token is not an admin token
+    assert.equal((await s.call('GET', '/api/admin/export/data.xlsx', { token: phone })).status, 401);
+  } finally {
+    await s.close();
+  }
+});
+
+test('admin account: set an e-mail on an old install, change the password', async () => {
+  const s = await startTestServer();
+  try {
+    // an old install: a password but no e-mail yet
+    const crypto = await import('node:crypto');
+    const salt = 'ab'.repeat(16);
+    await s.db.mutateDirectory((dir) => {
+      dir.adminAuth = { saltHex: salt, hashHex: crypto.scryptSync('old-password-1', salt, 64).toString('hex') };
+    });
+    assert.equal((await s.call('GET', '/api/admin/status')).data.emailRequired, false);
+    const first = await s.call('POST', '/api/admin/login', { body: { password: 'old-password-1' } });
+    assert.equal(first.status, 200, 'password alone still works until an e-mail is set');
+    const token = first.data.token;
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { email: 'nope' } })).status, 400);
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { email: 'Boss@Company.com' } })).status, 200);
+    assert.equal((await s.call('GET', '/api/admin/status')).data.emailRequired, true);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { password: 'old-password-1' } })).status, 401);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: 'boss@company.com', password: 'old-password-1' } })).status, 200);
+
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { currentPassword: 'wrong', newPassword: 'new-password-22' } })).status, 401);
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { currentPassword: 'old-password-1', newPassword: 'short' } })).status, 400);
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { currentPassword: 'old-password-1', newPassword: 'new-password-22' } })).status, 200);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: 'boss@company.com', password: 'old-password-1' } })).status, 401);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: 'boss@company.com', password: 'new-password-22' } })).status, 200);
+  } finally {
+    await s.close();
+  }
+});
+
+test('ADMIN_PASSWORD and ADMIN_EMAIL in .env are used as they are', async () => {
+  const s = await startTestServer({ config: { adminPassword: 'env-password-1', adminEmail: 'owner@company.com' } });
+  try {
+    assert.equal((await s.call('GET', '/api/admin/status')).data.emailRequired, true);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: 'owner@company.com', password: 'env-password-1' } })).status, 200);
+    assert.equal((await s.call('POST', '/api/admin/login', { body: { email: 'x@company.com', password: 'env-password-1' } })).status, 401);
+    const token = (await s.call('POST', '/api/admin/login', { body: { email: 'OWNER@company.com', password: 'env-password-1' } })).data.token;
+    assert.equal((await s.call('PUT', '/api/admin/account', { admin: token, body: { currentPassword: 'env-password-1', newPassword: 'another-pass-9' } })).status, 400);
   } finally {
     await s.close();
   }

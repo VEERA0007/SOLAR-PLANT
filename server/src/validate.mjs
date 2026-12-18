@@ -72,6 +72,8 @@ export function sanitizeUser(input, existing = null) {
     active: bool(o.active, true),
     usc: str(o.usc, 40),
     address: str(o.address, 300),
+    // monthly salary in rupees: only the admin sets it and only the admin console ever sees it
+    salary: o.salary === undefined ? num(existing?.salary, 0, 100000000, 0) : num(o.salary, 0, 100000000, 0),
     plant: plantIn
       ? {
           brand: str(plantIn.brand, 40),
@@ -90,9 +92,16 @@ export function sanitizeUser(input, existing = null) {
 
 /** What a phone is allowed to see of its own directory record. */
 export function publicUser(u) {
-  const { notes, ...rest } = u;
+  const { notes, salary, ...rest } = u;
   void notes;
+  void salary;
   return rest;
+}
+
+/** A lower-case e-mail address, or '' when it does not look like one. */
+export function normalizeEmail(v) {
+  const e = String(v ?? '').trim().toLowerCase();
+  return e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : '';
 }
 
 export function sanitizeOffice(input) {

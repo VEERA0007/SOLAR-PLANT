@@ -7,6 +7,7 @@ import { Store } from './src/store.mjs';
 import { Db } from './src/db.mjs';
 import { FirebaseVerifier } from './src/firebase.mjs';
 import { createApp } from './src/app.mjs';
+import { writeExcelFiles } from './src/export.mjs';
 
 const config = buildConfig();
 const store = new Store({ dataDir: config.dataDir, backupDir: config.backupDir, snapshotKeep: config.snapshotKeep });
@@ -53,6 +54,19 @@ async function maybeSnapshot() {
 }
 maybeSnapshot();
 setInterval(maybeSnapshot, 6 * 3600 * 1000).unref();
+
+// The Excel files (all data + this month's salary sheet) in <data folder>/excel and on the backup drive:
+// at start-up, then every 6 hours. The admin console can also make them at any time.
+async function writeExcel() {
+  try {
+    const r = await writeExcelFiles(db, store);
+    console.log('Excel files saved:', r.files.join(', '));
+  } catch (e) {
+    console.error('Excel files failed:', e.message);
+  }
+}
+writeExcel();
+setInterval(writeExcel, 6 * 3600 * 1000).unref();
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {

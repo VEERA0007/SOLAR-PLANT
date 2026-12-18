@@ -14,7 +14,7 @@ try {
 } catch {
   /* storage can be blocked; the console then asks for the password each visit */
 }
-let state = { tab: 'overview', overview: null, attendanceDay: today(), tourStatus: 'Approved' };
+let state = { tab: 'overview', overview: null, attendanceDay: today(), tourStatus: 'Approved', salaryMonth: today().slice(0, 7) };
 
 function today() {
   const d = new Date();
@@ -136,10 +136,12 @@ async function showLogin() {
     return;
   }
   const first = !status.adminConfigured;
+  const needEmail = first || status.emailRequired;
+  const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'Admin e-mail, for example name@company.com' });
   const pw = h('input', { type: 'password', autocomplete: first ? 'new-password' : 'current-password', placeholder: first ? 'Choose a password (8+ characters)' : 'Admin password' });
   const pw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Type it again' });
   const msg = h('p', { class: 'err small' });
-  const go = h('button', { class: 'primary', text: first ? 'Set password and open' : 'Sign in' });
+  const go = h('button', { class: 'primary', text: first ? 'Save and open' : 'Sign in' });
   const submit = () =>
     run(go, async () => {
       msg.textContent = '';
@@ -148,7 +150,7 @@ async function showLogin() {
         return;
       }
       try {
-        const data = await api('POST', first ? '/api/admin/setup' : '/api/admin/login', { password: pw.value });
+        const data = await api('POST', first ? '/api/admin/setup' : '/api/admin/login', { email: email.value, password: pw.value });
         token = data.token;
         try {
           sessionStorage.setItem('solarAdminToken', token);
@@ -161,20 +163,21 @@ async function showLogin() {
       }
     });
   go.addEventListener('click', submit);
-  for (const i of [pw, pw2]) i.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
+  for (const i of [email, pw, pw2]) i.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
   $app.replaceChildren(
     h(
       'div',
       { class: 'card narrow' },
-      h('h2', { text: first ? 'First time: set the admin password' : 'Admin sign in' }),
-      h('p', { class: 'muted small', text: first ? 'This password protects the admin console on this laptop. Keep it safe: it decides who can add employees and change the office location.' : 'This console only opens on this laptop or its own Wi-Fi network.' }),
+      h('h2', { text: first ? 'First time: set the admin e-mail and password' : 'Admin sign in' }),
+      h('p', { class: 'muted small', text: first ? 'They protect the admin console and the admin login in the app. Keep them safe: they decide who can add employees, see salaries and change the office location.' : 'Sign in with the admin e-mail and password. Only the admin needs this; employees and customers just use their mobile number in the app.' }),
+      needEmail ? field('Admin e-mail', email) : h('p', { class: 'muted small', text: 'This server has no admin e-mail yet. Sign in with the password, then add the e-mail under Backup and import > Admin account.' }),
       field('Password', pw),
       first ? field('Repeat password', pw2) : null,
       msg,
       h('div', { class: 'row end' }, go),
     ),
   );
-  pw.focus();
+  (needEmail ? email : pw).focus();
 }
 
 $logout.addEventListener('click', async () => {
@@ -205,6 +208,7 @@ const TABS = [
   ['office', 'Office location'],
   ['approvals', 'Approvals'],
   ['attendance', 'Attendance'],
+  ['salary', 'Salary'],
   ['hierarchy', 'Hierarchy'],
   ['backup', 'Backup and import'],
 ];
@@ -227,7 +231,7 @@ function render() {
   );
   const body = h('div', {});
   $app.replaceChildren(bar, body);
-  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, hierarchy: viewHierarchy, backup: viewBackup };
+  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, salary: viewSalary, hierarchy: viewHierarchy, backup: viewBackup };
   views[state.tab](body);
 }
 
@@ -332,7 +336,7 @@ function editUser(existing) {
   const dlg = h('dialog', {});
   const f = {};
   const inp = (key, label, opts = {}) => {
-    f[key] = h('input', { type: opts.type || 'text', value: u[key] ?? '', maxlength: opts.max || 120, list: opts.list, placeholder: opts.placeholder || '', disabled: opts.disabled });
+    f[key] = h('input', { type: opts.type || 'text', value: key === 'salary' && !u[key] ? '' : (u[key] ?? ''), maxlength: opts.max || 120, min: opts.type === 'number' ? '0' : undefined, list: opts.list, placeholder: opts.placeholder || '', disabled: opts.disabled });
     return field(label, f[key]);
   };
   const plant = u.plant || {};
@@ -365,6 +369,7 @@ function editUser(existing) {
     inp('joined', 'Date of joining', { type: 'date' }),
     inp('shift', 'Shift'),
     inp('emergencyContact', 'Emergency contact'),
+    inp('salary', 'Monthly salary (Rs.) - only you see this', { type: 'number', placeholder: 'e.g. 30000' }),
     h('div', {}, h('label', {}, f.isManager, ' Manager - can approve leaves and tour bills and see the team')),
   );
   const custBox = h(
@@ -386,6 +391,7 @@ function editUser(existing) {
       if (body.role === 'employee') {
         for (const k of ['designation', 'employeeId', 'department', 'branch', 'territory', 'reportingTo', 'joined', 'shift', 'emergencyContact']) body[k] = f[k].value;
         body.isManager = f.isManager.checked;
+        body.salary = Number(f.salary.value) || 0;
       } else {
         body.usc = f.usc.value;
         body.address = f.address.value;
@@ -684,8 +690,52 @@ function viewBackup(root) {
       result.textContent = `Added ${r.added}, updated ${r.updated}, skipped ${r.skipped}.` + (r.errors?.length ? ' Problems: ' + r.errors.slice(0, 5).join('; ') : '');
       await loadOverview();
     }) });
+  const excelNote = h('p', { class: 'muted small' });
+  const excelInfo = o.excel
+    ? 'Last written ' + fmtDate(o.excel.mtimeIso) + '.'
+    : 'Not written yet - it is made when the server starts and every 6 hours.';
+  excelNote.textContent =
+    'All data (people, attendance, leaves, tour bills, leads, quotations) and this month\'s salary sheet are kept as Excel files in the folder "excel" inside the data folder' +
+    (o.storage?.backupDir ? ' and in the backup folder' : '') +
+    '. They are made when the server starts and every 6 hours. ' + excelInfo;
+  const excelCard = h(
+    'div',
+    { class: 'card' },
+    h('h3', { text: 'Excel files' }),
+    excelNote,
+    h('p', { class: 'small', text: 'Folder: ' + (o.storage?.dataDir || '') + '\\excel' }),
+    h(
+      'div',
+      { class: 'row' },
+      h('button', { class: 'primary', text: 'Make the Excel files now', onclick: (e) => run(e.currentTarget, async () => { const r = await api('POST', '/api/admin/export', {}); toast('Saved: ' + r.files.join(', ')); await refresh(); }) }),
+      h('button', { text: 'Download all data (Excel)', onclick: (e) => run(e.currentTarget, () => downloadFile('/api/admin/export/data.xlsx', 'Solar Plant data.xlsx')) }),
+    ),
+  );
+
+  const newEmail = h('input', { type: 'email', placeholder: 'name@company.com', value: o.adminEmail || '' });
+  const curPw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Current password' });
+  const newPw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'New password (8+ characters)' });
+  const newPw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'New password again' });
+  const accountCard = h(
+    'div',
+    { class: 'card' },
+    h('h3', { text: 'Admin account' }),
+    h('p', { class: 'muted small', text: o.adminEmail ? 'The admin signs in with this e-mail and the password, here and in the app (tap the logo 5 times on the login screen).' : 'No admin e-mail is set yet. Add it now: the admin login will then need the e-mail and the password.' }),
+    h('div', { class: 'row' }, field('Admin e-mail', newEmail), h('button', { class: 'primary', text: 'Save e-mail', onclick: (e) => run(e.currentTarget, async () => { await api('PUT', '/api/admin/account', { email: newEmail.value }); toast('E-mail saved'); await refresh(); }) })),
+    h('h3', { text: 'Change password' }),
+    h('div', { class: 'grid' }, field('Current password', curPw), field('New password', newPw), field('Repeat new password', newPw2)),
+    h('div', { class: 'row end' }, h('button', { text: 'Change password', onclick: (e) => run(e.currentTarget, async () => {
+      if (newPw.value !== newPw2.value) return toast('The two new passwords are not the same.', true);
+      await api('PUT', '/api/admin/account', { currentPassword: curPw.value, newPassword: newPw.value });
+      curPw.value = newPw.value = newPw2.value = '';
+      toast('Password changed');
+    }) })),
+  );
+
   root.append(
     h('h2', { text: 'Backup and import' }),
+    excelCard,
+    accountCard,
     h(
       'div',
       { class: 'card' },
@@ -703,6 +753,104 @@ function viewBackup(root) {
       result,
     ),
   );
+}
+
+// ---------- downloads ----------
+async function downloadFile(path, fallbackName) {
+  const res = await api('GET', path, undefined, { raw: true });
+  const cd = res.headers.get('content-disposition') || '';
+  const m = /filename="([^"]+)"/.exec(cd);
+  const blob = await res.blob();
+  const a = h('a', { href: URL.createObjectURL(blob), download: m ? m[1] : fallbackName });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 1000);
+}
+
+// ---------- salary ----------
+function viewSalary(root) {
+  const month = h('input', { type: 'month', value: state.salaryMonth });
+  const out = h('div', {});
+  const num0 = (n) => Number(n || 0).toLocaleString('en-IN');
+  const rs = (n) => 'Rs. ' + num0(n);
+
+  const adjustDialog = (r, m) => {
+    const dlg = h('dialog', {});
+    const amount = h('input', { type: 'number', value: r.adjustment || '', placeholder: 'e.g. 1000 or -500' });
+    const note = h('input', { type: 'text', maxlength: 120, value: r.adjustmentNote || '', placeholder: 'e.g. Diwali bonus, advance taken' });
+    const save = h('button', { class: 'primary', text: 'Save' });
+    save.addEventListener('click', () =>
+      run(save, async () => {
+        await api('PUT', '/api/admin/salary/adjust', { month: m, mobile: r.mobile, adjustment: Number(amount.value) || 0, note: note.value });
+        dlg.close();
+        await load();
+      }),
+    );
+    dlg.append(
+      h('h2', { text: 'Adjust ' + (r.name || r.mobile) + ' - ' + m }),
+      h('p', { class: 'muted small', text: 'Add (plus) or take off (minus) an amount for this month only, for example a bonus, an advance or a correction. It is added to the net salary.' }),
+      field('Amount (Rs.)', amount),
+      field('Note', note),
+      h('div', { class: 'row end' }, h('button', { text: 'Cancel', onclick: () => dlg.close() }), save),
+    );
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  };
+
+  async function load() {
+    const m = month.value || state.salaryMonth;
+    state.salaryMonth = m;
+    out.replaceChildren(h('p', { class: 'muted', text: 'Loading...' }));
+    const d = await api('GET', '/api/admin/salary?month=' + encodeURIComponent(m));
+    const t = d.totals;
+    const missing = d.rows.filter((r) => r.salaryMissing).length;
+    const rows = d.rows.map((r) => [
+      h('div', {}, r.name || r.mobile, h('div', { class: 'muted small', text: [r.employeeId, r.designation].filter(Boolean).join(' - ') })),
+      r.salaryMissing ? pill('Not set', 'warn') : rs(r.monthlySalary),
+      r.presentDays,
+      r.paidLeaveDays,
+      r.lopDays,
+      r.halfDays,
+      r.noRecordDays,
+      r.deduction ? '- ' + rs(r.deduction) : '-',
+      h('div', {}, r.adjustment ? (r.adjustment > 0 ? '+ ' : '- ') + rs(Math.abs(r.adjustment)) : '-', r.adjustmentNote ? h('div', { class: 'muted small', text: r.adjustmentNote }) : null),
+      h('b', { text: rs(r.netSalary) }),
+      r.tourToReimburse ? rs(r.tourToReimburse) : '-',
+      h('b', { text: rs(r.totalToPay) }),
+      h('button', { class: 'tiny', text: 'Adjust', onclick: () => adjustDialog(r, m) }),
+    ]);
+    rows.push([
+      h('b', { text: 'Total' }), h('b', { text: rs(t.monthlySalary) }), '', '', '', '', '',
+      h('b', { text: t.deduction ? '- ' + rs(t.deduction) : '-' }), h('b', { text: t.adjustment ? rs(t.adjustment) : '-' }),
+      h('b', { text: rs(t.netSalary) }), h('b', { text: rs(t.tourToReimburse) }), h('b', { text: rs(t.totalToPay) }), '',
+    ]);
+    out.replaceChildren(
+      missing ? h('p', { class: 'err small', text: missing + ' employee(s) have no monthly salary yet. Set it under People > Edit.' }) : null,
+      table(
+        ['Employee', 'Monthly salary', 'Present', 'Paid leave', 'Loss of pay', 'Half days', 'No record', 'Deduction', 'Adjustment', 'Net salary', 'Tour bills to pay', 'Total to pay', ''],
+        rows,
+        'No active employees.',
+      ),
+    );
+  }
+
+  month.addEventListener('change', () => run(null, load));
+  root.append(
+    h('h2', { text: 'Salary' }),
+    h('p', { class: 'muted small', text: 'Only the admin sees salaries: they are never sent to the phones. Every calendar day is paid; each approved Loss of pay day (and half of each approved Half day) is taken off at monthly salary / days in the month. Casual, Sick and Earned leave are paid. Approved tour bills are added to the total. "No record" = Mon-Sat days up to today with no attendance and no approved leave: nothing is taken off for them, so check them yourself. Not included: PF, ESI, tax or other statutory deductions.' }),
+    h(
+      'div',
+      { class: 'row' },
+      field('Month', month),
+      h('button', { class: 'primary', text: 'Download this month (Excel)', onclick: (e) => run(e.currentTarget, () => downloadFile('/api/admin/export/salary.xlsx?month=' + encodeURIComponent(month.value || state.salaryMonth), 'Salary.xlsx')) }),
+    ),
+    out,
+  );
+  run(null, load);
 }
 
 // ---------- boot ----------

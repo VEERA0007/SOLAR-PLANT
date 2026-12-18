@@ -53,6 +53,7 @@ export function buildConfig(env = loadEnv()) {
     firebaseProjectId: (env.FIREBASE_PROJECT_ID || '').trim(),
     allowedOrigins: (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
     adminPassword: env.ADMIN_PASSWORD || '',
+    adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminAllowRemote: env.ADMIN_ALLOW_REMOTE === '1',
     maxBodyBytes: Math.round(num(env.MAX_BODY_MB, 8, 1, 50) * 1024 * 1024),
     defaultOffice: {
