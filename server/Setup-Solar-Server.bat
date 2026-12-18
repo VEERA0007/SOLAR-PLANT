@@ -49,8 +49,9 @@ echo [OK] Node.js is installed.
 rem ---- 3. Settings file ----
 if not exist ".env" copy ".env.example" ".env" >nul
 set "DATA=%USERPROFILE%\SolarPlantData"
-set "BACKUP="
-set "FBID="
+rem a dash means skipped; these answers must never be empty for the clean-up lines below
+set "BACKUP=-"
+set "FBID=-"
 echo.
 echo Where should the company data be kept?
 if not defined DRY set /p "DATA=Folder - just press Enter for %DATA% : "
@@ -68,16 +69,26 @@ if defined DRY if defined TEST_BACKUP set "BACKUP=%TEST_BACKUP%"
 if defined DRY if defined TEST_FBID set "FBID=%TEST_FBID%"
 
 rem take away quotes and a last backslash the person may have typed
-if defined DATA set "DATA=%DATA:"=%"
-if defined BACKUP set "BACKUP=%BACKUP:"=%"
-if defined DATA if "%DATA:~-1%"=="\" set "DATA=%DATA:~0,-1%"
-if defined BACKUP if "%BACKUP:~-1%"=="\" set "BACKUP=%BACKUP:~0,-1%"
+if not defined DATA set "DATA=-"
+if not defined BACKUP set "BACKUP=-"
+if not defined FBID set "FBID=-"
+set "DATA=%DATA:"=%"
+set "BACKUP=%BACKUP:"=%"
+set "FBID=%FBID:"=%"
+if not defined DATA set "DATA=%USERPROFILE%\SolarPlantData"
+if not defined BACKUP set "BACKUP=-"
+if not defined FBID set "FBID=-"
+if "%DATA:~-1%"=="\" set "DATA=%DATA:~0,-1%"
+if "%BACKUP:~-1%"=="\" set "BACKUP=%BACKUP:~0,-1%"
+if "%DATA:~-1%"==":" set "DATA=%DATA%\SolarPlantData"
+if "%BACKUP:~-1%"==":" set "BACKUP=%BACKUP%\SolarPlantBackup"
+if "%DATA%"=="-" set "DATA=%USERPROFILE%\SolarPlantData"
 
 if not exist "%DATA%" mkdir "%DATA%"
 call :setenv SOLAR_DATA_DIR "%DATA%"
-if defined BACKUP if not exist "%BACKUP%" mkdir "%BACKUP%"
-if defined BACKUP call :setenv SOLAR_BACKUP_DIR "%BACKUP%"
-if defined FBID call :setenv FIREBASE_PROJECT_ID "%FBID%"
+if not "%BACKUP%"=="-" if not exist "%BACKUP%" mkdir "%BACKUP%"
+if not "%BACKUP%"=="-" call :setenv SOLAR_BACKUP_DIR "%BACKUP%"
+if not "%FBID%"=="-" call :setenv FIREBASE_PROJECT_ID "%FBID%"
 echo [OK] Settings saved in .env
 
 rem ---- 4. Let phones on the Wi-Fi reach the server ----
