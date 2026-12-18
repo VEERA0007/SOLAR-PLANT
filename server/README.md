@@ -32,7 +32,7 @@ By hand:
    `SOLAR_DATA_DIR` (where the data lives) and `SOLAR_BACKUP_DIR` (a second drive).
 3. Windows: double-click `scripts/start-solar-server.bat`.
    Mac / Linux: `scripts/start-solar-server.sh`. (Or: `node server.mjs`.)
-4. Open `http://localhost:3000/admin`. The first time, choose the admin password.
+4. Open `http://localhost:3000/admin`. The first time, choose the admin e-mail and password.
 
 The window prints the address for phones on the same Wi-Fi (for example `http://192.168.1.20:3000`).
 For phones elsewhere you need an internet address, see **Reaching the laptop from outside**.
@@ -42,12 +42,18 @@ For phones elsewhere you need an internet address, see **Reaching the laptop fro
 | Tab | What it is for |
 |---|---|
 | Overview | Counts, the office position in use, data and backup folders, free disk space |
-| People | Add / edit / block customers and employees by mobile number. Tick **Manager** for people who approve leaves and bills |
+| People | Add / edit / block customers and employees by mobile number. Tick **Manager** for people who approve leaves and bills. Designation and monthly salary are edited only here |
 | Office location | The one office position and radius (default 50 m). Paste the coordinates copied from Google Maps |
 | Approvals | Leave requests and tour bills waiting (managers can also do this in the app) |
 | Attendance | Who checked in on any day, in office or field, distance, and the live photo |
+| Salary | Monthly sheet per employee: salary, days without pay, tour bills to reimburse, admin bonus or deduction, net to pay. Download as Excel |
 | Hierarchy | The reporting ladder employees see in their profile |
-| Backup and import | Take a snapshot now; import the old TypeScript app's `local-solar-directory.json` |
+| Backup and import | Take a snapshot now; make the Excel files now or download them; change the admin e-mail or password; import the old TypeScript app's `local-solar-directory.json` |
+
+Salary is never sent to phones: the app only ever receives a person's own name, designation and records.
+Pay rules in the sheet: every calendar day is paid; days of approved *Loss of pay* leave and half of each
+approved *Half day* are deducted; casual, sick and earned leave are paid; approved tour bills are listed as
+money to reimburse on top. There is no PF, ESI or tax in it.
 
 Only mobile numbers on the People list can sign in. A number that is not listed gets
 "This mobile number is not registered".
@@ -61,6 +67,8 @@ internet does **not** expose it. (Setting `ADMIN_ALLOW_REMOTE=1` turns that off;
 <SOLAR_DATA_DIR>/directory.json          people, office, hierarchy, admin password hash, quote counters
 <SOLAR_DATA_DIR>/records/<mobile>.json   one employee's attendance, leaves, tour bills, leads, quotations
 <SOLAR_DATA_DIR>/photos/<mobile>/...     check-in photos and profile photos
+<SOLAR_DATA_DIR>/excel/Solar Plant data.xlsx   everything in one Excel file (People, Attendance, Leaves, Tour bills, Leads, Quotations, Salary)
+<SOLAR_DATA_DIR>/excel/Salary <YYYY-MM>.xlsx   the monthly salary sheet (rewritten every 6 hours and on "Make the Excel files now")
 <SOLAR_BACKUP_DIR>/...                   the same files, copied after every save
 <SOLAR_BACKUP_DIR>/snapshots/...         a dated copy of everything, every day (last 14 kept)
 ```
