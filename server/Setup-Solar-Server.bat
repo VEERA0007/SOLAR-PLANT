@@ -125,15 +125,15 @@ echo.
 echo ================================================
 echo    Done. Two things left:
 echo ================================================
-echo  1. In the admin page that just opened, choose your Admin PIN.
-echo     That PIN is the password for the Admin Portal in the app.
+echo  1. In the admin page that just opened, choose your admin e-mail and password.
+echo     Only the admin needs them (they open the Admin Portal in the app).
 echo  2. In the app, tap the login logo 5 times and enter this address:
 if defined LAN (
   echo        %LAN%:%PORT%
 ) else (
   echo        the Wi-Fi address shown in the black server window
 )
-echo     then your Admin PIN. The phone must be on the same Wi-Fi.
+echo     then your admin e-mail and password. The phone must be on the same Wi-Fi.
 echo.
 echo  Keep the black server window open, or minimise it.
 echo  For staff outside the office Wi-Fi, double-click Setup-Internet-Address.bat next.
