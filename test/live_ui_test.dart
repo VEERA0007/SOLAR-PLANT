@@ -165,7 +165,9 @@ void main() {
     await t.pumpWidget(_app(s, LoginPage(state: s)));
     await t.pump();
     expect(t.takeException(), isNull);
-    expect(find.textContaining('Server: http://laptop:4000'), findsOneWidget);
+    // staff and customers never see a server box: the address is built in (or set once by the admin)
+    expect(find.textContaining('Server'), findsNothing);
+    expect(find.textContaining('not set'), findsNothing);
     expect(find.text('Send code'), findsOneWidget);
     await _shot(t, 'live-login');
 

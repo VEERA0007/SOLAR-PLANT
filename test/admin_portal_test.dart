@@ -60,8 +60,10 @@ class _AdminFake {
     calls.add('${req.method} $p');
     if (p == '/api/admin/login') {
       final b = jsonDecode(req.body) as Map;
-      if (b['password'] == 'secret-pin') return _json({'ok': true, 'token': 'tok', 'expiresAtIso': '2030-01-01T00:00:00Z'});
-      return _json({'ok': false, 'error': 'wrong_password', 'message': 'Wrong admin password.'}, 401);
+      if (b['email'] == 'boss@gensolar.in' && b['password'] == 'secret-pin') {
+        return _json({'ok': true, 'token': 'tok', 'expiresAtIso': '2030-01-01T00:00:00Z'});
+      }
+      return _json({'ok': false, 'error': 'wrong_login', 'message': 'Wrong admin e-mail or password.'}, 401);
     }
     if (expireSession || req.headers['Authorization'] != 'Bearer tok') {
       return _json({'ok': false, 'error': 'admin_sign_in_required', 'message': 'Sign in to the admin console first.'}, 401);
@@ -138,7 +140,8 @@ Future<void> _openPortal(WidgetTester t, AppState s, _AdminFake fake) async {
     await t.tap(find.byKey(const Key('login-logo')));
   }
   await t.pump(const Duration(milliseconds: 400));
-  await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
+  await t.enterText(find.byKey(const Key('admin-email')), 'boss@gensolar.in');
+  await t.enterText(find.byKey(const Key('admin-password')), 'secret-pin');
   await t.tap(find.text('Sign In'));
   await _loaded(t);
 }
@@ -156,11 +159,11 @@ void main() {
   });
 
   group('AdminClient', () {
-    test('signs in with the admin PIN and then sends the token', () async {
+    test('signs in with the admin e-mail and password and then sends the token', () async {
       final fake = _AdminFake();
       final c = AdminClient(baseUrl: () => 'laptop:4000', client: fake.client);
       expect(c.signedIn, isFalse);
-      await c.login('secret-pin');
+      await c.login('boss@gensolar.in', 'secret-pin');
       expect(c.signedIn, isTrue);
       final o = await c.overview();
       expect(o.people.length, 3);
@@ -173,24 +176,24 @@ void main() {
       expect(o.people.firstWhere((p) => p.mobile == '9533334645').isManager, isTrue);
     });
 
-    test('a wrong PIN is refused and nothing is kept', () async {
+    test('a wrong password is refused and nothing is kept', () async {
       final c = AdminClient(baseUrl: () => 'http://laptop:4000', client: _AdminFake().client);
       await expectLater(
-        c.login('nope'),
-        throwsA(isA<ServerException>().having((e) => e.code, 'code', 'wrong_password').having((e) => e.status, 'status', 401)),
+        c.login('boss@gensolar.in', 'nope'),
+        throwsA(isA<ServerException>().having((e) => e.code, 'code', 'wrong_login').having((e) => e.status, 'status', 401)),
       );
       expect(c.signedIn, isFalse);
     });
 
     test('without a server address it says so instead of guessing', () async {
       final c = AdminClient(baseUrl: () => '', client: _AdminFake().client);
-      await expectLater(c.login('x'), throwsA(isA<ServerException>().having((e) => e.code, 'code', 'no_server')));
+      await expectLater(c.login('a@b.in', 'x'), throwsA(isA<ServerException>().having((e) => e.code, 'code', 'no_server')));
     });
 
     test('saves, deletes and moves the office', () async {
       final fake = _AdminFake();
       final c = AdminClient(baseUrl: () => 'http://laptop:4000', client: fake.client);
-      await c.login('secret-pin');
+      await c.login('boss@gensolar.in', 'secret-pin');
       await c.saveUser({'role': 'customer', 'mobile': '9111111111', 'name': 'New One'});
       expect(fake.users.containsKey('9111111111'), isTrue);
       await c.deleteUser('9111111111');
@@ -206,7 +209,7 @@ void main() {
     test('a lapsed admin session signs the client out', () async {
       final fake = _AdminFake();
       final c = AdminClient(baseUrl: () => 'http://laptop:4000', client: fake.client);
-      await c.login('secret-pin');
+      await c.login('boss@gensolar.in', 'secret-pin');
       fake.expireSession = true;
       await expectLater(c.overview(), throwsA(isA<ServerException>().having((e) => e.status, 'status', 401)));
       expect(c.signedIn, isFalse);
@@ -238,7 +241,8 @@ void main() {
     await t.tap(find.byKey(const Key('login-logo')));
     await t.pump(const Duration(milliseconds: 400));
     expect(find.text('Admin Portal Sign In'), findsOneWidget);
-    expect(find.text('Admin PIN'), findsOneWidget);
+    expect(find.text('Admin e-mail'), findsOneWidget);
+    expect(find.text('Admin password'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.tap(find.text('Cancel'));
     await t.pump(const Duration(milliseconds: 400));
@@ -262,7 +266,7 @@ void main() {
     expect(find.text('Admin Portal Sign In'), findsNothing);
   });
 
-  testWidgets('a wrong PIN shows an error, the right one opens the portal', (t) async {
+  testWidgets('a wrong password shows an error, the right e-mail and password open the portal', (t) async {
     final s = await _state(t);
     final fake = _AdminFake();
     _phone(t);
@@ -272,13 +276,17 @@ void main() {
       await t.tap(find.byKey(const Key('login-logo')));
     }
     await t.pump(const Duration(milliseconds: 400));
-    await t.enterText(find.byKey(const Key('admin-pin')), 'nope');
     await t.tap(find.text('Sign In'));
     await _loaded(t, 4);
-    expect(find.text('Wrong Admin PIN.'), findsOneWidget);
+    expect(find.text('Enter the admin e-mail.'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('admin-email')), 'boss@gensolar.in');
+    await t.enterText(find.byKey(const Key('admin-password')), 'nope');
+    await t.tap(find.text('Sign In'));
+    await _loaded(t, 4);
+    expect(find.text('Wrong admin e-mail or password.'), findsOneWidget);
     expect(find.text('Admin Portal Sign In'), findsOneWidget);
 
-    await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
+    await t.enterText(find.byKey(const Key('admin-password')), 'secret-pin');
     await t.tap(find.text('Sign In'));
     await _loaded(t);
     expect(find.text('Admin Portal Sign In'), findsNothing);
@@ -305,14 +313,15 @@ void main() {
     }
     await t.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const Key('admin-server')), findsOneWidget);
-    // the PIN alone is not enough: the popup says what is missing and sends nothing
-    await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
+    // the e-mail and password alone are not enough: the popup says what is missing and sends nothing
+    await t.enterText(find.byKey(const Key('admin-email')), 'boss@gensolar.in');
+    await t.enterText(find.byKey(const Key('admin-password')), 'secret-pin');
     await t.tap(find.text('Sign In'));
     await _loaded(t, 4);
     expect(find.textContaining('laptop server address first'), findsOneWidget);
     expect(fake.calls, isEmpty);
 
-    // with the address typed in, the same PIN opens the portal and the address is remembered
+    // with the address typed in, the same e-mail and password open the portal and the address is remembered
     await t.enterText(find.byKey(const Key('admin-server')), '192.168.1.20:3000');
     await t.tap(find.text('Sign In'));
     await _loaded(t);
@@ -321,7 +330,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('the saved address is already in the popup, only the PIN is needed', (t) async {
+  testWidgets('the saved address is already in the popup, only the e-mail and password are needed', (t) async {
     final s = await _state(t);
     _phone(t);
     await t.pumpWidget(_app(LoginPage(state: s, adminHttp: _AdminFake().client)));
@@ -343,7 +352,8 @@ void main() {
       await t.tap(find.byKey(const Key('login-logo')));
     }
     await t.pump(const Duration(milliseconds: 400));
-    await t.enterText(find.byKey(const Key('admin-pin')), 'secret-pin');
+    await t.enterText(find.byKey(const Key('admin-email')), 'boss@gensolar.in');
+    await t.enterText(find.byKey(const Key('admin-password')), 'secret-pin');
     await t.tap(find.text('Sign In'));
     await _loaded(t, 4);
     expect(find.textContaining('does not allow http://'), findsOneWidget);

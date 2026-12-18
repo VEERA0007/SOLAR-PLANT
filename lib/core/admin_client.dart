@@ -67,9 +67,9 @@ class AdminClient {
     throw const ServerException(502, 'bad_reply', 'The server sent something unexpected. Is the address right?');
   }
 
-  /// Signs in with the admin password (the "Admin PIN" on the sign-in popup).
-  Future<void> login(String password) async {
-    final j = _json(await _send('POST', '/api/admin/login', {'password': password}, auth: false));
+  /// Signs in with the admin e-mail and password (the "Admin Portal Sign In" popup).
+  Future<void> login(String email, String password) async {
+    final j = _json(await _send('POST', '/api/admin/login', {'email': email.trim(), 'password': password}, auth: false));
     final t = j['token'];
     if (t is! String || t.isEmpty) throw const ServerException(502, 'bad_reply', 'The server did not send an admin session.');
     _token = t;
