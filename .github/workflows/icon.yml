@@ -4,6 +4,8 @@ name: Render app icon
 # branch "ci-icon". Run it by hand (Actions > Render app icon > Run workflow) after the emblem changes.
 on:
   workflow_dispatch:
+  push:
+    branches: [ 'ci/icon-render' ]
 
 permissions:
   contents: write
