@@ -231,6 +231,13 @@ if 'L"solar_plant"' in s:
     s = s.replace('L"solar_plant"', 'L"Gen Solar Plant"', 1)
     open(p, 'w', encoding='utf-8').write(s)
     print('windows: window title set')
+# the Firebase plugin has harmless compiler warnings that the template turns into errors (/WX): keep the warnings, drop the errors
+c = 'windows/CMakeLists.txt'
+t = open(c, encoding='utf-8').read()
+t2 = t.replace('/W4 /WX', '/W4')
+if t2 != t:
+    open(c, 'w', encoding='utf-8').write(t2)
+    print('windows: warnings are no longer errors')
 PYWIN2
 fi
 
@@ -260,6 +267,10 @@ else:
 open(p, 'w', encoding='utf-8').write(s)
 c = 'linux/CMakeLists.txt'
 t = open(c, encoding='utf-8').read()
+# the secure-storage plugin has harmless compiler warnings that the template turns into errors (-Werror)
+if '-Wall -Werror' in t:
+    t = t.replace('-Wall -Werror', '-Wall')
+    print('linux: warnings are no longer errors')
 if 'app_icon.png' not in t:
     t += '''
 
