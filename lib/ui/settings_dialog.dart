@@ -5,7 +5,6 @@ import '../core/i18n.dart';
 import '../core/store.dart';
 import '../core/update.dart';
 import 'om_alerts.dart';
-import 'server_card.dart';
 import 'update_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -24,8 +23,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
   late final TabController tabs = TabController(length: 3, vsync: this);
   late Prefs d; // draft
   late final TextEditingController company, phone, note, backendUrl;
-  String version = '', updateMsg = '', backendStatus = '';
-  bool backendOk = false, testingBackend = false;
+  String version = '', updateMsg = '';
   UpdateInfo? pending;
   String currentLabel = '';
   bool checking = false;
@@ -77,21 +75,6 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
     s.saveBrand();
     Navigator.pop(context);
     toast(context, tr(d.lang, 'saved'));
-  }
-
-  Future<void> _testBackend() async {
-    setState(() {
-      testingBackend = true;
-      backendStatus = 'Testing...';
-      backendOk = false;
-    });
-    final res = await BackendService.checkHealth(backendUrl.text);
-    if (!mounted) return;
-    setState(() {
-      testingBackend = false;
-      backendOk = res.ok;
-      backendStatus = res.message;
-    });
   }
 
   Future<void> _check() async {
@@ -155,10 +138,8 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             ),
           ]),
         ),
-        // The company server, hourly sync, live API and company details are not for employees: the
-        // server address is built into the app, the inverter tab has its own refresh button, and the
-        // company number is the number they sign in with.
-        if (!s.isEmployee) ServerCard(state: s),
+        // No company server, live API server or company details here: the server address is built into the
+        // app, and the company details printed on proposals are set by the office, not by the person using the app.
         SectionCard(
           icon: Icons.language,
           title: t('select_language'),
@@ -248,54 +229,6 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
               ),
             ]),
-          ]),
-        ),
-        if (!s.isEmployee)
-        SectionCard(
-          icon: Icons.cloud_outlined,
-          iconColor: C.sky,
-          title: 'Live API Server (Optional)',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(
-              'Optional Render / Cloud Run URL. Live USC bill fetch works directly on Android/iOS without a server; only needed for Web or manufacturer website inverter login.',
-              style: TextStyle(color: C.mute, fontSize: 12.5),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: backendUrl,
-              keyboardType: TextInputType.url,
-              decoration: plainField().copyWith(hintText: 'https://your-service.onrender.com'),
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              OutlinedButton.icon(
-                onPressed: testingBackend ? null : _testBackend,
-                icon: const Icon(Icons.health_and_safety_outlined, size: 17),
-                label: Text(testingBackend ? 'Testing...' : 'Test Connection'),
-              ),
-              const SizedBox(width: 10),
-              if (backendStatus.isNotEmpty)
-                Expanded(
-                  child: Text(
-                    backendStatus,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: backendOk ? C.green : C.amber, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-            ]),
-          ]),
-        ),
-        if (!s.isEmployee)
-        SectionCard(
-          icon: Icons.receipt_long_outlined,
-          title: t('company'),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(controller: company, decoration: plainField()),
-            FieldLabel(t('company_phone')),
-            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: plainField()),
-            const FieldLabel('Quote note'),
-            TextField(controller: note, maxLines: 2, decoration: plainField()),
           ]),
         ),
         SectionCard(
