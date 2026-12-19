@@ -120,7 +120,7 @@ class _LoginPageState extends State<LoginPage> {
   /// "Admin Portal Sign In": the PIN is the admin password of the laptop server. After it is
   /// accepted the Admin Portal opens on top of this page.
   Future<void> _openAdminLoginDialog() async {
-    final client = AdminClient(baseUrl: () => s.serverUrl, client: widget.adminHttp);
+    final client = AdminClient(baseUrl: () => s.adminAddress, client: widget.adminHttp);
     final ok = await showDialog<bool>(context: context, builder: (_) => _AdminPinDialog(client: client, state: s));
     if (ok == true && mounted) {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminPortalPage(client: client)));
@@ -355,7 +355,7 @@ class _AdminPinDialog extends StatefulWidget {
 class _AdminPinDialogState extends State<_AdminPinDialog> {
   final email = TextEditingController();
   final pin = TextEditingController();
-  late final TextEditingController server = TextEditingController(text: widget.state.serverUrl);
+  late final TextEditingController server = TextEditingController(text: widget.state.adminAddress);
   String err = '';
   bool busy = false;
 
@@ -385,7 +385,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
       err = '';
     });
     // the address typed here is remembered, so the next time only the e-mail and password are needed
-    await widget.state.setServerUrl(server.text);
+    await widget.state.setAdminServerUrl(server.text);
     try {
       await widget.client.login(email.text, pin.text);
       if (mounted) Navigator.pop(context, true);
@@ -412,7 +412,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
           TextField(
             key: const Key('admin-server'),
             controller: server,
-            autofocus: widget.state.serverUrl.isEmpty,
+            autofocus: widget.state.adminAddress.isEmpty,
             keyboardType: TextInputType.url,
             enabled: !busy,
             textInputAction: TextInputAction.next,
@@ -422,7 +422,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
           TextField(
             key: const Key('admin-email'),
             controller: email,
-            autofocus: widget.state.serverUrl.isNotEmpty,
+            autofocus: widget.state.adminAddress.isNotEmpty,
             keyboardType: TextInputType.emailAddress,
             enabled: !busy,
             textInputAction: TextInputAction.next,
