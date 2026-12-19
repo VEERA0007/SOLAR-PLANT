@@ -50,8 +50,11 @@ class ServerClient {
       throw const ServerException(0, 'timeout', 'The server did not answer. Check that the laptop is on and you are on the same network or internet.');
     } on FormatException {
       throw const ServerException(0, 'bad_address', 'The server address is not valid.');
-    } catch (_) {
-      throw const ServerException(0, 'offline', 'Cannot reach the server. Check your internet connection and that the laptop server is running.');
+    } catch (e) {
+      // the reason (for example "Failed host lookup" or a certificate problem) helps the office find the cause from a screenshot
+      var why = e.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (why.length > 110) why = '${why.substring(0, 110)}...';
+      throw ServerException(0, 'offline', 'Cannot reach the server. Check your internet connection and that the laptop server is running. ($why)');
     }
   }
 
