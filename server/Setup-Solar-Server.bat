@@ -8,7 +8,7 @@ rem reach the server, keeps the laptop awake, starts the server with Windows and
 rem (SETUP_DRYRUN=1 is only used by the automatic test: system changes are printed, not done.)
 set "DRY="
 if defined SETUP_DRYRUN set "DRY=1"
-set "PORT=3000"
+set "PORT=8000"
 
 echo.
 echo ================================================
@@ -89,6 +89,7 @@ call :setenv SOLAR_DATA_DIR "%DATA%"
 if not "%BACKUP%"=="-" if not exist "%BACKUP%" mkdir "%BACKUP%"
 if not "%BACKUP%"=="-" call :setenv SOLAR_BACKUP_DIR "%BACKUP%"
 if not "%FBID%"=="-" call :setenv FIREBASE_PROJECT_ID "%FBID%"
+call :setenv PORT "%PORT%"
 echo [OK] Settings saved in .env
 
 rem ---- 4. Let phones on the Wi-Fi reach the server ----

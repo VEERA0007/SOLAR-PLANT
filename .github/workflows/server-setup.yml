@@ -55,6 +55,7 @@ jobs:
           if (-not ($e | Where-Object { $_ -match '^SOLAR_DATA_DIR=.*\\data two$' })) { throw 'data folder line wrong' }
           if (-not ($e | Where-Object { $_ -match '^SOLAR_BACKUP_DIR=.*\\backup one$' })) { throw 'backup folder line wrong' }
           if ($e -notcontains 'FIREBASE_PROJECT_ID=my-proj-123') { throw 'project id line wrong' }
+          if ($e -notcontains 'PORT=8000') { throw 'port line wrong' }
           if (-not (Test-Path 'data two')) { throw 'data folder not made' }
           if (-not (Test-Path 'backup one')) { throw 'backup folder not made' }
 
@@ -89,11 +90,11 @@ jobs:
             $ok = $false
             for ($i = 0; $i -lt 20 -and -not $ok; $i++) {
               Start-Sleep -Seconds 1
-              try { $r = Invoke-RestMethod http://localhost:3000/api/health; $ok = [bool]$r.ok } catch { }
+              try { $r = Invoke-RestMethod http://localhost:8000/api/health; $ok = [bool]$r.ok } catch { }
             }
             Get-Content out.txt
             if (-not $ok) { Get-Content err.txt; throw 'the server did not answer' }
-            $a = Invoke-WebRequest http://localhost:3000/admin -UseBasicParsing
+            $a = Invoke-WebRequest http://localhost:8000/admin -UseBasicParsing
             if ($a.StatusCode -ne 200) { throw 'admin page did not open' }
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
