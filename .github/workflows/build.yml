@@ -107,11 +107,20 @@ jobs:
         run: tools/make-icons.sh android
       - name: Build smaller 64-bit APK (modern phones)
         run: |
-          flutter build apk --release --target-platform android-arm64 --build-name="$VERSION" --build-number="$BUILD" $LIVE_DEFINES
+          # the download servers sometimes answer "429 Too Many Requests" or cut a download: try again up to 4 times
+          for try in 1 2 3 4; do
+            flutter build apk --release --target-platform android-arm64 --build-name="$VERSION" --build-number="$BUILD" $LIVE_DEFINES && break
+            [ "$try" = 4 ] && exit 1
+            echo "Build attempt $try failed, waiting before trying again"; sleep $(( try * 60 ))
+          done
           cp build/app/outputs/flutter-apk/app-release.apk "SolarPlant-$VERSION-build-$BUILD-arm64.apk"
       - name: Build universal APK (32-bit and 64-bit phones)
         run: |
-          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD" $LIVE_DEFINES
+          for try in 1 2 3 4; do
+            flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD" $LIVE_DEFINES && break
+            [ "$try" = 4 ] && exit 1
+            echo "Build attempt $try failed, waiting before trying again"; sleep $(( try * 60 ))
+          done
           cp build/app/outputs/flutter-apk/app-release.apk "SolarPlant-$VERSION-build-$BUILD.apk"
       - uses: actions/upload-artifact@v4
         with:
