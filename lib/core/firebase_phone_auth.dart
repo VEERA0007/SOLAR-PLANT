@@ -22,11 +22,16 @@ class FirebasePhoneAuth implements PhoneAuth {
   int? _resendToken;
 
   static String _message(FirebaseAuthException e) {
+    // Firebase answers "internal-error ... BILLING_NOT_ENABLED" when the project is still on the free Spark plan
+    final text = '${e.code} ${e.message ?? ''}'.toUpperCase();
+    if (text.contains('BILLING')) {
+      return 'SMS sign-in is not switched on for the company account yet. Please ask your admin to finish the Firebase billing step.';
+    }
     switch (e.code) {
       case 'invalid-phone-number':
         return 'That mobile number is not valid.';
       case 'too-many-requests':
-        return 'Too many attempts. Please wait a few minutes and try again.';
+        return 'Too many attempts from this phone. Please wait for some time (up to an hour) and try again, and do not keep tapping Send code.';
       case 'quota-exceeded':
         return 'The SMS limit for today is used up. Try again later or contact the office.';
       case 'invalid-verification-code':
