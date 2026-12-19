@@ -56,7 +56,7 @@ Total: about 45 minutes. Do the steps in order.
    - `SOLAR_DATA_DIR` = a folder on the laptop's storage, e.g. `D:\SolarPlantData`
    - `SOLAR_BACKUP_DIR` = a folder on a **second drive**, e.g. `E:\SolarPlantBackup`
 4. Double-click `server\scripts\start-solar-server.bat`. Leave the window open.
-5. Open `http://localhost:3000/admin` on the laptop and choose the **admin e-mail and password** (the single admin
+5. Open `http://localhost:8000/admin` on the laptop and choose the **admin e-mail and password** (the single admin
    login; staff and customers never see it). In the app, the admin signs in by tapping the logo on the login page
    5 times and typing the same e-mail and password.
 6. In the admin page:
@@ -70,7 +70,7 @@ Total: about 45 minutes. Do the steps in order.
      deduction added), and download it as an Excel sheet.
    - **Hierarchy**: put the real names against each designation.
 7. Make the laptop reachable (see `server/README.md`, "Reaching the laptop from outside the office"):
-   - same Wi-Fi only: `http://<laptop address>:3000`
+   - same Wi-Fi only: `http://<laptop address>:8000`
    - everywhere: a secure `https://` address with Tailscale Funnel or Cloudflare Tunnel.
 8. Windows: **Settings > System > Power > Sleep = Never** (when plugged in). To start the server when the
    laptop starts, press `Win+R`, type `shell:startup`, and put a shortcut to `start-solar-server.bat` there.

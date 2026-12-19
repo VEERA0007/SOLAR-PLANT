@@ -369,7 +369,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
 
   Future<void> _signIn() async {
     if (normalizeServerUrl(server.text).isEmpty) {
-      setState(() => err = 'Enter the laptop server address first, for example http://192.168.1.20:3000');
+      setState(() => err = 'Enter the laptop server address first, for example http://192.168.1.20:8000');
       return;
     }
     if (email.text.trim().isEmpty) {
@@ -416,7 +416,7 @@ class _AdminPinDialogState extends State<_AdminPinDialog> {
             keyboardType: TextInputType.url,
             enabled: !busy,
             textInputAction: TextInputAction.next,
-            decoration: plainField().copyWith(labelText: 'Laptop server address', hintText: 'http://192.168.1.20:3000'),
+            decoration: plainField().copyWith(labelText: 'Laptop server address', hintText: 'http://192.168.1.20:8000'),
           ),
           const SizedBox(height: 10),
           TextField(

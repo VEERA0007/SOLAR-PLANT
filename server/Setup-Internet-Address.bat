@@ -8,7 +8,7 @@ rem using Tailscale Funnel (free). Run Setup-Solar-Server.bat first.
 rem (SETUP_DRYRUN=1 is only used by the automatic test.)
 set "DRY="
 if defined SETUP_DRYRUN set "DRY=1"
-set "PORT=3000"
+set "PORT=8000"
 
 echo.
 echo ================================================

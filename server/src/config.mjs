@@ -46,7 +46,7 @@ export function buildConfig(env = loadEnv()) {
   const dataDir = path.resolve(env.SOLAR_DATA_DIR || path.join(SERVER_ROOT, 'data'));
   const backupDir = env.SOLAR_BACKUP_DIR ? path.resolve(env.SOLAR_BACKUP_DIR) : '';
   return {
-    port: Math.round(num(env.PORT, 3000, 1, 65535)),
+    port: Math.round(num(env.PORT, 8000, 1, 65535)),
     host: env.HOST || '0.0.0.0',
     dataDir,
     backupDir,

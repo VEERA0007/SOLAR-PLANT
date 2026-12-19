@@ -15,7 +15,7 @@ Phone app  --(Firebase SMS code)-->  Firebase
     |
     '--(Firebase token, HTTPS)--->  Laptop server  --->  data folder  --->  backup folder
                                        |
-                                       '--> admin page (http://localhost:3000/admin)
+                                       '--> admin page (http://localhost:8000/admin)
 ```
 
 ## Start it
@@ -32,9 +32,9 @@ By hand:
    `SOLAR_DATA_DIR` (where the data lives) and `SOLAR_BACKUP_DIR` (a second drive).
 3. Windows: double-click `scripts/start-solar-server.bat`.
    Mac / Linux: `scripts/start-solar-server.sh`. (Or: `node server.mjs`.)
-4. Open `http://localhost:3000/admin`. The first time, choose the admin e-mail and password.
+4. Open `http://localhost:8000/admin`. The first time, choose the admin e-mail and password.
 
-The window prints the address for phones on the same Wi-Fi (for example `http://192.168.1.20:3000`).
+The window prints the address for phones on the same Wi-Fi (for example `http://192.168.1.20:8000`).
 For phones elsewhere you need an internet address, see **Reaching the laptop from outside**.
 
 ## The admin page (only works on the laptop or its own Wi-Fi)
@@ -90,13 +90,13 @@ If a file is ever damaged, it is moved aside as `*.damaged-...` and the server c
 
 ## Reaching the laptop from outside the office
 
-Phones on the office Wi-Fi can use `http://<laptop LAN address>:3000` (the Android build must be
+Phones on the office Wi-Fi can use `http://<laptop LAN address>:8000` (the Android build must be
 made with the `ALLOW_CLEARTEXT` variable, see the go-live guide). For field staff you need a
 secure internet address that points at this laptop. Easiest, no router changes:
 
-- **Tailscale Funnel** (free): install Tailscale, then `tailscale funnel 3000`. You get
+- **Tailscale Funnel** (free): install Tailscale, then `tailscale funnel 8000`. You get
   `https://<laptop>.<tailnet>.ts.net`.
-- **Cloudflare Tunnel** (free, needs a domain): `cloudflared tunnel --url http://localhost:3000`.
+- **Cloudflare Tunnel** (free, needs a domain): `cloudflared tunnel --url http://localhost:8000`.
 
 Use that `https://` address as `SERVER_URL` when building the app. The laptop must be on, awake
 and online while people use the app. (Settings > Power: never sleep while plugged in.)
