@@ -281,6 +281,14 @@ class AppState extends ChangeNotifier {
   SyncService? syncSvc;
   Account? _serverAccount;
   String serverUrl = kServerUrlBaked;
+
+  /// The laptop's office Wi-Fi address that only the admin types into the 5-tap popup. It is kept apart from
+  /// [serverUrl] so that it can never change where staff and customers sign in.
+  String adminServerUrl = '';
+
+  /// Where the in-app Admin Portal connects. With a built-in internet address it must be the office Wi-Fi address
+  /// (the laptop refuses admin requests that come through the internet address on purpose).
+  String get adminAddress => adminServerUrl.isNotEmpty ? adminServerUrl : (kServerUrlBaked.isEmpty ? serverUrl : '');
   OfficeInfo office = kDefaultOffice;
   List<HierarchyRow> hierarchy = [for (final d in kHierarchy) HierarchyRow(d)];
   Timer? _syncTimer;
@@ -347,8 +355,10 @@ class AppState extends ChangeNotifier {
       if (uh != null) uscHistory = uh.whereType<Map>().map((e) => UscHistoryItem.fromJson(e.cast<String, dynamic>())).toList();
       final pr = obj('profile');
       if (pr != null) profile = Profile.fromJson(pr);
+      // with a built-in address, a saved one (typed into the admin popup in an older build) is ignored
       final su = p.getString('server_url');
-      if (su != null && su.isNotEmpty) serverUrl = su;
+      if (su != null && su.isNotEmpty && kServerUrlBaked.isEmpty) serverUrl = su;
+      adminServerUrl = p.getString('admin_server_url') ?? '';
       final sess = obj('session');
       if (sess != null) {
         if (live) {
@@ -584,6 +594,18 @@ class AppState extends ChangeNotifier {
   Future<void> setServerUrl(String v) async {
     serverUrl = normalizeServerUrl(v);
     _p?.setString('server_url', serverUrl);
+    notifyListeners();
+  }
+
+  /// The address typed in the admin popup. Builds without a built-in address use it for everything (nothing else
+  /// would tell the app where the server is); builds with one keep it for the Admin Portal only.
+  Future<void> setAdminServerUrl(String v) async {
+    adminServerUrl = normalizeServerUrl(v);
+    _p?.setString('admin_server_url', adminServerUrl);
+    if (kServerUrlBaked.isEmpty) {
+      serverUrl = adminServerUrl;
+      _p?.setString('server_url', serverUrl);
+    }
     notifyListeners();
   }
 

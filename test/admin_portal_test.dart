@@ -327,6 +327,7 @@ void main() {
     await _loaded(t);
     expect(find.text('Admin Portal'), findsOneWidget);
     expect(s.serverUrl, 'http://192.168.1.20:3000');
+    expect(s.adminAddress, 'http://192.168.1.20:3000'); // kept as the admin's own address too
     expect(t.takeException(), isNull);
   });
 
