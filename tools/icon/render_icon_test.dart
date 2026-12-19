@@ -66,4 +66,24 @@ void main() {
       'app_icon_full',
     );
   });
+
+  // 3. Android adaptive icon: the phone cuts a circle or rounded square out of the middle, so the badge is
+  //    drawn smaller on the same sky colours and nothing important sits near the edge
+  testWidgets('adaptive', (t) async {
+    await draw(
+      t,
+      Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF1D8CF8), Color(0xFF5CC4FF), Color(0xFFFDE68A)],
+            stops: [0.0, 0.58, 1.0],
+          ),
+        ),
+        child: const Center(child: AnimatedSolarIcon(kind: SolarIconKind.brandEmblem, dark: false, active: true, size: 800)),
+      ),
+      'app_icon_adaptive',
+    );
+  });
 }
