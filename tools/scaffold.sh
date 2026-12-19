@@ -162,3 +162,110 @@ if add:
     open(p, 'w', encoding='utf-8').write(s)
 PY
 fi
+
+# ---- names shown to people: "Gen Solar Plant" on every platform ----
+if [[ "$PLATFORMS" == *ios* ]]; then
+python3 - <<'PYIOS2'
+import os, re
+p = 'ios/Runner/Info.plist'
+s = open(p, encoding='utf-8').read()
+s = re.sub(r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)', r'\1Gen Solar Plant\2', s, count=1)
+open(p, 'w', encoding='utf-8').write(s)
+# the sign-in and map plugins need iOS 15 or newer
+def sub(path, pattern, repl):
+    if not os.path.exists(path):
+        return
+    t = open(path, encoding='utf-8').read()
+    t2 = re.sub(pattern, repl, t)
+    if t2 != t:
+        open(path, 'w', encoding='utf-8').write(t2)
+        print('iOS 15 in', path)
+sub('ios/Podfile', r"#?\s*platform :ios, '[0-9.]+'", "platform :ios, '15.0'")
+sub('ios/Runner.xcodeproj/project.pbxproj', r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;')
+sub('ios/Flutter/AppFrameworkInfo.plist', r'(<key>MinimumOSVersion</key>\s*<string>)[0-9.]+(</string>)', r'\g<1>15.0\2')
+PYIOS2
+fi
+
+if [[ "$PLATFORMS" == *macos* ]]; then
+python3 - <<'PYMAC'
+import os, re
+# the app is sandboxed: it must ask for internet and location, or every request is refused
+for f in ('macos/Runner/DebugProfile.entitlements', 'macos/Runner/Release.entitlements'):
+    if not os.path.exists(f):
+        continue
+    s = open(f, encoding='utf-8').read()
+    add = ''
+    for k in ('com.apple.security.network.client', 'com.apple.security.personal-information.location'):
+        if k not in s:
+            add += '\t<key>%s</key>\n\t<true/>\n' % k
+    if add:
+        s = s.replace('</dict>\n</plist>', add + '</dict>\n</plist>')
+        open(f, 'w', encoding='utf-8').write(s)
+        print('macOS entitlements added in', f)
+p = 'macos/Runner/Info.plist'
+if os.path.exists(p):
+    s = open(p, encoding='utf-8').read()
+    if 'CFBundleDisplayName' not in s:
+        s = s.replace('<dict>\n', '<dict>\n\t<key>CFBundleDisplayName</key>\n\t<string>Gen Solar Plant</string>\n', 1)
+    if 'NSLocationUsageDescription' not in s:
+        s = s.replace('<dict>\n', '<dict>\n\t<key>NSLocationUsageDescription</key>\n\t<string>Your location is used for office check-in, the rooftop map and local sun data.</string>\n', 1)
+    open(p, 'w', encoding='utf-8').write(s)
+def sub(path, pattern, repl):
+    if not os.path.exists(path):
+        return
+    t = open(path, encoding='utf-8').read()
+    t2 = re.sub(pattern, repl, t)
+    if t2 != t:
+        open(path, 'w', encoding='utf-8').write(t2)
+        print('macOS 10.15 in', path)
+sub('macos/Podfile', r"platform :osx, '[0-9.]+'", "platform :osx, '10.15'")
+sub('macos/Runner.xcodeproj/project.pbxproj', r'MACOSX_DEPLOYMENT_TARGET = [0-9.]+;', 'MACOSX_DEPLOYMENT_TARGET = 10.15;')
+PYMAC
+fi
+
+if [[ "$PLATFORMS" == *windows* ]]; then
+python3 - <<'PYWIN2'
+p = 'windows/runner/main.cpp'
+s = open(p, encoding='utf-8').read()
+if 'L"solar_plant"' in s:
+    s = s.replace('L"solar_plant"', 'L"Gen Solar Plant"', 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('windows: window title set')
+PYWIN2
+fi
+
+if [[ "$PLATFORMS" == *linux* ]]; then
+mkdir -p linux/runner/assets
+cp assets/icon/app_icon.png linux/runner/assets/app_icon.png
+python3 - <<'PYLIN'
+import re
+p = 'linux/runner/my_application.cc'
+s = open(p, encoding='utf-8').read()
+s = s.replace('"solar_plant"', '"Gen Solar Plant"')
+icon = '''
+  // The window icon: app_icon.png sits in data/ next to the program.
+  g_autofree gchar* exe_path = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe_path != nullptr) {
+    g_autofree gchar* exe_dir = g_path_get_dirname(exe_path);
+    g_autofree gchar* icon_path = g_build_filename(exe_dir, "data", "app_icon.png", nullptr);
+    gtk_window_set_icon_from_file(window, icon_path, nullptr);
+  }
+'''
+anchor = 'gtk_window_set_default_size(window, 1280, 720);'
+if 'app_icon.png' not in s and anchor in s:
+    s = s.replace(anchor, anchor + icon, 1)
+    print('linux: window icon code added')
+else:
+    print('linux: icon anchor not found, no window icon')
+open(p, 'w', encoding='utf-8').write(s)
+c = 'linux/CMakeLists.txt'
+t = open(c, encoding='utf-8').read()
+if 'app_icon.png' not in t:
+    t += '''
+
+# the program icon, next to the flutter assets
+install(FILES "${CMAKE_SOURCE_DIR}/runner/assets/app_icon.png" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+'''
+    open(c, 'w', encoding='utf-8').write(t)
+PYLIN
+fi
