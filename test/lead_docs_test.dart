@@ -246,10 +246,8 @@ void main() {
       expect(find.textContaining('aadhaar.pdf'), findsOneWidget);
     });
 
-    testWidgets('a file that is too big or of a wrong kind is refused', (t) async {
+    Future<AppState> refusing(WidgetTester t, String name, int size) async {
       final s = await state(t);
-      var name = 'big.pdf';
-      var size = kMaxDocBytes + 1;
       await t.pumpWidget(app(LeadDocumentsPage(
         state: s,
         leadId: 'ld1',
@@ -260,14 +258,17 @@ void main() {
       await t.tap(find.widgetWithText(TextButton, 'Upload').first);
       await t.pump();
       await t.pump();
+      return s;
+    }
+
+    testWidgets('a file that is too big is refused', (t) async {
+      final s = await refusing(t, 'big.pdf', kMaxDocBytes + 1);
       expect(s.emp.leads.single.docs, isEmpty);
       expect(find.textContaining('too big'), findsOneWidget);
-      await t.pump(const Duration(seconds: 5));
-      name = 'virus.exe';
-      size = 10;
-      await t.tap(find.widgetWithText(TextButton, 'Upload').first);
-      await t.pump();
-      await t.pump();
+    });
+
+    testWidgets('a file of a wrong kind is refused', (t) async {
+      final s = await refusing(t, 'virus.exe', 10);
       expect(s.emp.leads.single.docs, isEmpty);
       expect(find.textContaining('Use a PDF'), findsOneWidget);
     });
