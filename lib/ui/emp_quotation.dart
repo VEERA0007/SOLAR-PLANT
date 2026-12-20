@@ -298,7 +298,7 @@ class _QuotationPageState extends State<QuotationPage> {
                         toast(context, 'Enter the customer name and site place first');
                         return;
                       }
-                      showQuotationSheet(context, s, q);
+                      showQuotationSheet(context, s, q, leadId: widget.lead?.id);
                     },
                     icon: const Icon(Icons.description_outlined),
                     label: const Text('Create quotation (PDF / Word)', style: TextStyle(fontWeight: FontWeight.w800)),

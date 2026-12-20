@@ -143,7 +143,9 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
         current!.error = '';
         current!.checkedMs = DateTime.now().millisecondsSinceEpoch;
         if (lbl.isNotEmpty) current!.label = lbl;
+        current!.dirty = true; // managers: the change goes to every manager's phone
         s.saveFleet();
+        s.sharePlantsSoon();
       } else {
         final p = s.addPlant(cfg, snap, label: lbl);
         if (lbl.isNotEmpty && p.label != lbl) p.label = lbl;
@@ -315,7 +317,9 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(isEmp ? 'Remove this plant?' : 'Disconnect inverter?'),
-        content: Text(isEmp ? 'It will no longer appear in the Inverter tab or in alerts.' : 'Your inverter values on Home will show NA again.'),
+        content: Text(isEmp
+            ? (current?.sharedId.isNotEmpty == true ? 'This plant is shared with all managers. Removing it removes it for everyone.' : 'It will no longer appear in the Inverter tab or in alerts.')
+            : 'Your inverter values on Home will show NA again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(isEmp ? 'Remove' : 'Disconnect', style: TextStyle(color: C.red))),

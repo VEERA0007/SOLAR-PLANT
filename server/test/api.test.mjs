@@ -575,3 +575,214 @@ test('ADMIN_PASSWORD and ADMIN_EMAIL in .env are used as they are', async () => 
     await s.close();
   }
 });
+
+const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(60, 2)]);
+
+test('lead documents: stored per employee and lead, owner uploads, manager reads, nobody else', async () => {
+  const s = await startTestServer();
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111');
+    await addEmployee(s, admin, '9222222222');
+    const mgr = makeToken({ phone: MANAGER });
+    const e1 = makeToken({ phone: '+919111111111' });
+    const e2 = makeToken({ phone: '+919222222222' });
+    const put = (tok, lead, doc, body) => s.call('PUT', `/api/lead-doc/${lead}/${doc}`, { token: tok, body });
+
+    // the lead must be on the server first
+    assert.equal((await put(e1, 'ld1', 'd1', { key: 'aadhaar', fileName: 'a.pdf', dataBase64: PDF.toString('base64') })).status, 404);
+    await s.call('POST', '/api/sync', { token: e1, body: { push: { leads: [{ id: 'ld1', name: 'Ravi', mobile: '9000000000', state: 'Telangana' }] } } });
+
+    assert.equal((await put(e1, 'ld1', 'd1', { key: 'aadhaar', fileName: 'a.pdf', dataBase64: Buffer.from('plain text, not a document').toString('base64') })).status, 400);
+    const ok = await put(e1, 'ld1', 'd1', { key: 'aadhaar', fileName: 'Aadhaar front.pdf', dataBase64: PDF.toString('base64') });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.doc.name, 'Aadhaar front.pdf');
+    await put(e1, 'ld1', 'd2', { key: 'site_photos', fileName: 'roof.jpg', dataBase64: JPEG.toString('base64') });
+
+    // stored by employee, then lead
+    const onDisk = await fs.readdir(path.join(s.config.dataDir, 'docs', '9111111111', 'ld1'));
+    assert.deepEqual(onDisk.sort(), ['d1.pdf', 'd2.jpg']);
+    assert.ok((await fs.readdir(path.join(s.config.backupDir, 'docs', '9111111111', 'ld1'))).length === 2, 'mirrored to the backup folder');
+
+    // the list comes back with the lead
+    const pull = await s.call('POST', '/api/sync', { token: e1, body: { since: 0, push: {} } });
+    assert.equal(pull.data.pull.leads[0].state, 'Telangana');
+    assert.deepEqual(pull.data.pull.leads[0].docs.map((d) => d.id).sort(), ['d1', 'd2']);
+
+    // an old copy of the lead from a phone cannot bring back or drop documents
+    const resend = await s.call('POST', '/api/sync', { token: e1, body: { since: 0, push: { leads: [{ id: 'ld1', name: 'Ravi', mobile: '9000000000', state: 'Telangana', stage: 'Won', updatedMs: Date.now() + 1000, docs: [] }] } } });
+    assert.equal(resend.data.pull.leads[0].stage, 'Won');
+    assert.equal(resend.data.pull.leads[0].docs.length, 2);
+
+    // read: owner and managers yes, another employee no
+    const own = await s.call('GET', '/api/lead-doc/9111111111/ld1/d1', { token: e1 });
+    assert.equal(own.status, 200);
+    assert.equal(own.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.compare(own.data, PDF), 0);
+    assert.equal((await s.call('GET', '/api/lead-doc/9111111111/ld1/d1', { token: mgr })).status, 200);
+    assert.equal((await s.call('GET', '/api/lead-doc/9111111111/ld1/d1', { token: e2 })).status, 403);
+    assert.equal((await s.call('GET', '/api/lead-doc/9111111111/ld1/d1')).status, 401);
+    // another employee cannot write into this lead either: their own records have no such lead
+    assert.equal((await put(e2, 'ld1', 'd9', { key: 'pan', fileName: 'p.pdf', dataBase64: PDF.toString('base64') })).status, 404);
+
+    // admin console can download it; the Excel counts it
+    const dl = await fetch(s.base + '/api/admin/lead-doc/9111111111/ld1/d2', { headers: { Authorization: 'Bearer ' + admin } });
+    assert.equal(dl.status, 200);
+    assert.equal(dl.headers.get('content-type'), 'image/jpeg');
+
+    // remove: only the owner; the file leaves the disk and the list
+    assert.equal((await s.call('DELETE', '/api/lead-doc/ld1/d1', { token: e2 })).data.removed, false);
+    assert.equal((await s.call('DELETE', '/api/lead-doc/ld1/d1', { token: e1 })).data.removed, true);
+    assert.deepEqual((await fs.readdir(path.join(s.config.dataDir, 'docs', '9111111111', 'ld1'))).sort(), ['d2.jpg']);
+    assert.equal((await s.call('GET', '/api/lead-doc/9111111111/ld1/d1', { token: e1 })).status, 404);
+
+    // the same id again replaces the file (a phone that retries does not make a copy)
+    await put(e1, 'ld1', 'd2', { key: 'site_photos', fileName: 'roof2.jpg', dataBase64: JPEG.toString('base64') });
+    const again = await s.call('POST', '/api/sync', { token: e1, body: { since: 0, push: {} } });
+    assert.equal(again.data.pull.leads[0].docs.length, 1);
+    assert.equal(again.data.pull.leads[0].docs[0].name, 'roof2.jpg');
+  } finally {
+    await s.close();
+  }
+});
+
+test('lead documents: too big, wrong type and traversal are refused', async () => {
+  const s = await startTestServer({ config: { maxBodyBytes: 1024 * 1024 } });
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111');
+    const e1 = makeToken({ phone: '+919111111111' });
+    await s.call('POST', '/api/sync', { token: e1, body: { push: { leads: [{ id: 'ld1', name: 'Ravi', mobile: '9000000000' }] } } });
+    const big = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(770000, 3)]);
+    const r = await s.call('PUT', '/api/lead-doc/ld1/dbig', { token: e1, body: { key: 'pan', fileName: 'big.pdf', dataBase64: big.toString('base64') } });
+    assert.equal(r.status, 413);
+    // a zip is only accepted when it is named like a Word or Excel file
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40, 9)]);
+    assert.equal((await s.call('PUT', '/api/lead-doc/ld1/dz', { token: e1, body: { key: 'pan', fileName: 'x.zip', dataBase64: zip.toString('base64') } })).status, 400);
+    assert.equal((await s.call('PUT', '/api/lead-doc/ld1/dz', { token: e1, body: { key: 'pan', fileName: 'x.docx', dataBase64: zip.toString('base64') } })).status, 200);
+    assert.equal((await s.call('PUT', '/api/lead-doc/..%2F..%2Fx/d1', { token: e1, body: { key: 'pan', fileName: 'x.pdf', dataBase64: PDF.toString('base64') } })).status, 404);
+    // a customer cannot use it
+    assert.equal((await s.call('PUT', '/api/lead-doc/ld1/dc', { token: makeToken({ phone: CUSTOMER }), body: { key: 'pan', fileName: 'x.pdf', dataBase64: PDF.toString('base64') } })).status, 403);
+  } finally {
+    await s.close();
+  }
+});
+
+test('lead documents: the list depends on the state and the office can change it', async () => {
+  const s = await startTestServer();
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111');
+    const e1 = makeToken({ phone: '+919111111111' });
+    const first = await s.call('GET', '/api/doc-lists', { token: e1 });
+    assert.equal(first.status, 200);
+    assert.equal(first.data.rev, 0);
+    assert.match(first.data.lists.Telangana.find((x) => x.key === 'discom_app').label, /TGSPDCL/);
+    assert.match(first.data.lists['Andhra Pradesh'].find((x) => x.key === 'discom_app').label, /APSPDCL/);
+    assert.match(first.data.lists.Goa.find((x) => x.key === 'discom_app').label, /DISCOM/);
+    assert.equal(first.data.lists.Telangana[0].phase, 'Customer papers');
+
+    assert.equal((await s.call('GET', '/api/doc-lists', { token: makeToken({ phone: CUSTOMER }) })).status, 403);
+    assert.equal((await s.call('PUT', '/api/admin/doc-lists', { body: { state: 'Goa', items: [{ label: 'X' }] } })).status, 401);
+    assert.equal((await s.call('PUT', '/api/admin/doc-lists', { admin, body: { state: 'Nowhere', items: [{ label: 'X' }] } })).status, 400);
+    assert.equal((await s.call('PUT', '/api/admin/doc-lists', { admin, body: { state: 'Goa', items: [] } })).status, 400);
+
+    const saved = await s.call('PUT', '/api/admin/doc-lists', { admin, body: { state: 'Goa', items: [{ label: 'Goa form', phase: 'Approvals', required: true }, { label: 'Aadhaar', phase: 'Customer papers', required: false, multi: true }, { label: 'Goa form' }] } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.deepEqual(saved.data.items.map((x) => x.label), ['Aadhaar', 'Goa form', 'Goa form'], 'kept in the order of the job');
+    assert.equal(new Set(saved.data.items.map((x) => x.key)).size, 3, 'keys are unique');
+
+    const sess = await s.call('GET', '/api/session', { token: e1 });
+    assert.equal(sess.data.docRev, 1);
+    const after = await s.call('GET', '/api/doc-lists', { token: e1 });
+    assert.equal(after.data.lists.Goa.length, 3);
+    assert.equal(after.data.lists.Telangana.length, first.data.lists.Telangana.length, 'other states are not touched');
+    const ad = await s.call('GET', '/api/admin/doc-lists', { admin });
+    assert.deepEqual(ad.data.custom, ['Goa']);
+
+    // a default for every other state
+    await s.call('PUT', '/api/admin/doc-lists', { admin, body: { state: '*', items: [{ label: 'Only paper' }] } });
+    const star = await s.call('GET', '/api/doc-lists', { token: e1 });
+    assert.equal(star.data.lists.Bihar.length, 1);
+    assert.equal(star.data.lists.Goa.length, 3, 'a state with its own list keeps it');
+
+    const back = await s.call('DELETE', '/api/admin/doc-lists?state=Goa', { admin });
+    assert.equal(back.status, 200);
+    assert.equal((await s.call('GET', '/api/doc-lists', { token: e1 })).data.lists.Goa.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('shared inverter plants: managers add once, every manager gets it, others never see it', async () => {
+  const s = await startTestServer();
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111', { isManager: true });
+    await addEmployee(s, admin, '9222222222');
+    const mgr = makeToken({ phone: MANAGER });
+    const mgr2 = makeToken({ phone: '+919111111111' });
+    const emp = makeToken({ phone: '+919222222222' });
+    const cust = makeToken({ phone: CUSTOMER });
+    const plant = { label: 'Ravi house', cfg: { authMode: 'website', brand: 'soliscloud', username: 'ravi@x.in', stationId: '123' }, password: 'pw-secret', apiSecret: '' };
+
+    // sessions tell managers (only) about the revision
+    assert.equal((await s.call('GET', '/api/session', { token: mgr })).data.plantsRev, 0);
+    assert.equal('plantsRev' in (await s.call('GET', '/api/session', { token: emp })).data, false);
+
+    assert.equal((await s.call('GET', '/api/plants', { token: emp })).status, 403);
+    assert.equal((await s.call('GET', '/api/plants', { token: cust })).status, 403);
+    assert.equal((await s.call('POST', '/api/plants', { token: emp, body: plant })).status, 403);
+    assert.equal((await s.call('GET', '/api/plants')).status, 401);
+
+    assert.equal((await s.call('POST', '/api/plants', { token: mgr, body: { cfg: { brand: '' } } })).status, 400);
+    const added = await s.call('POST', '/api/plants', { token: mgr, body: plant });
+    assert.equal(added.status, 200, JSON.stringify(added.data));
+    const id = added.data.plant.id;
+    assert.equal(added.data.rev, 1);
+
+    // the other manager gets it, with the login the phone needs
+    const list = await s.call('GET', '/api/plants', { token: mgr2 });
+    assert.equal(list.data.plants.length, 1);
+    assert.equal(list.data.plants[0].password, 'pw-secret');
+    assert.equal(list.data.plants[0].addedBy, '9533334645');
+    assert.equal((await s.call('GET', '/api/session', { token: mgr2 })).data.plantsRev, 1);
+    const sync = await s.call('POST', '/api/sync', { token: mgr2, body: { since: 0, push: {} } });
+    assert.equal(sync.data.plantsRev, 1);
+
+    // the same login added again on another phone is the same plant
+    const again = await s.call('POST', '/api/plants', { token: mgr2, body: { ...plant, label: 'Ravi house (roof)' } });
+    assert.equal(again.data.plant.id, id);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 1);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants[0].label, 'Ravi house (roof)');
+
+    // editing keeps the saved password when the phone sends none
+    const edit = await s.call('PUT', `/api/plants/${id}`, { token: mgr, body: { ...plant, password: '', label: 'Renamed' } });
+    assert.equal(edit.data.plant.password, 'pw-secret');
+    assert.equal(edit.data.plant.label, 'Renamed');
+    assert.equal((await s.call('PUT', '/api/plants/pnope', { token: mgr, body: plant })).status, 404);
+
+    // admin console lists it without any password
+    const ad = await s.call('GET', '/api/admin/plants', { admin });
+    assert.equal(ad.data.plants.length, 1);
+    assert.equal(JSON.stringify(ad.data).includes('pw-secret'), false);
+    assert.equal(ad.data.plants[0].hasPassword, true);
+    assert.equal((await s.call('GET', '/api/admin/plants')).status, 401);
+
+    // it is kept in the data folder and survives a restart of the server's own cache
+    const saved = JSON.parse(await fs.readFile(path.join(s.config.dataDir, 'directory.json'), 'utf8'));
+    assert.equal(saved.plants.length, 1);
+
+    // remove: a manager, then the admin
+    assert.equal((await s.call('DELETE', `/api/plants/${id}`, { token: emp })).status, 403);
+    const rev = (await s.call('GET', '/api/plants', { token: mgr })).data.rev;
+    assert.equal((await s.call('DELETE', `/api/plants/${id}`, { token: mgr2 })).data.removed, true);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 0);
+    assert.ok((await s.call('GET', '/api/plants', { token: mgr })).data.rev > rev);
+    const again2 = await s.call('POST', '/api/plants', { token: mgr, body: plant });
+    assert.equal((await s.call('DELETE', `/api/admin/plants/${again2.data.plant.id}`, { admin })).data.removed, true);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 0);
+  } finally {
+    await s.close();
+  }
+});

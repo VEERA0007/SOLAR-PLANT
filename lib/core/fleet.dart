@@ -40,8 +40,12 @@ class FleetPlant {
   InverterSnapshot? snap;
   String error;
   int checkedMs; // last attempt, successful or not
+  /// The id this plant has on the laptop server when it is shared with the managers ('' until it was sent).
+  String sharedId;
+  /// Added or changed on this phone and not yet sent to the server.
+  bool dirty;
 
-  FleetPlant({required this.id, this.label = '', required this.cfg, this.snap, this.error = '', this.checkedMs = 0});
+  FleetPlant({required this.id, this.label = '', required this.cfg, this.snap, this.error = '', this.checkedMs = 0, this.sharedId = '', this.dirty = false});
 
   String get title {
     if (label.isNotEmpty) return label;
@@ -51,6 +55,7 @@ class FleetPlant {
 
   Map<String, dynamic> toJson() => {
         'id': id, 'label': label, 'cfg': cfg.toJson(), 'snap': snap?.toJson(), 'error': error, 'checkedMs': checkedMs,
+        'sharedId': sharedId, 'dirty': dirty,
       };
 
   factory FleetPlant.fromJson(Map<String, dynamic> j) => FleetPlant(
@@ -60,7 +65,15 @@ class FleetPlant {
         snap: j['snap'] is Map ? InverterSnapshot.fromJson((j['snap'] as Map).cast<String, dynamic>()) : null,
         error: (j['error'] as String?) ?? '',
         checkedMs: (j['checkedMs'] as num?)?.toInt() ?? 0,
+        sharedId: (j['sharedId'] as String?) ?? '',
+        dirty: j['dirty'] == true,
       );
+
+  /// The same portal login and station is one plant, however many phones add it.
+  String get shareKey => [cfg.brand, cfg.authMode, cfg.username.toLowerCase(), cfg.apiKey, cfg.stationId, cfg.customEndpoint].join('|');
+
+  /// True when there is something to log in with, so the plant can be shared.
+  bool get canShare => cfg.brand.isNotEmpty && (cfg.username.isNotEmpty || cfg.apiKey.isNotEmpty || cfg.customEndpoint.isNotEmpty);
 }
 
 enum AlertLevel { critical, warning, info }

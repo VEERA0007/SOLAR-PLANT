@@ -296,6 +296,11 @@ class AppState extends ChangeNotifier {
   bool get live => phoneAuth != null;
 
   List<FleetPlant> fleet = [];
+  /// Shared plants removed on this phone that the server still has to be told about (their server ids).
+  final List<String> plantDeletes = [];
+  int _plantsRev = -1;
+  bool _plantsBusy = false;
+  Timer? _plantTimer;
   String activePlantId = '';
   bool refreshing = false;
   bool loaded = false;
@@ -390,6 +395,9 @@ class AppState extends ChangeNotifier {
       final fl = list('fleet');
       if (fl != null) fleet = fl.whereType<Map>().map((e) => FleetPlant.fromJson(e.cast<String, dynamic>())).toList();
       activePlantId = p.getString('activePlant') ?? '';
+      plantDeletes
+        ..clear()
+        ..addAll((list('plant_deletes') ?? const []).whereType<String>());
       emp.load(p);
       final pf = obj('prefs');
       if (pf != null) prefs = Prefs.fromJson(pf);
@@ -534,7 +542,8 @@ class AppState extends ChangeNotifier {
       _save('profile', profile.toJson());
     }
     notifyListeners();
-    refreshInverters();
+    // an employee signing in gets all the plants (managers: the shared ones) read at once
+    refreshInverters(force: a.role == UserRole.employee);
     if (live && a.role == UserRole.employee) scheduleSync(seconds: 1);
   }
 
@@ -558,6 +567,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> _signOutNow() async {
     _syncTimer?.cancel();
+    _plantTimer?.cancel();
+    await _purgeSharedPlants(); // the managers' plant logins do not stay on a phone nobody is signed in on
     role = null;
     loginMobile = '';
     _serverAccount = null;
@@ -585,6 +596,7 @@ class AppState extends ChangeNotifier {
       readPhoto: readPhotoBytes,
       onOffice: _setOffice,
       onNotAllowed: (m) => unawaited(forceLogout(m)),
+      onPlantsRev: _onPlantsRev,
     );
     syncSvc = svc;
     svc.addListener(notifyListeners);
@@ -699,6 +711,7 @@ class AppState extends ChangeNotifier {
         }
         _serverAccount = a;
         _save('session', {'mobile': a.mobile, 'account': a.toServerJson()});
+        if (!a.isManager) await _purgeSharedPlants();
       }
       final oj = j['office'];
       if (oj is Map) _setOffice(OfficeInfo.fromJson(oj.cast<String, dynamic>()));
@@ -850,7 +863,9 @@ class AppState extends ChangeNotifier {
         f.snap = snap;
         f.error = '';
         f.checkedMs = DateTime.now().millisecondsSinceEpoch;
+        f.dirty = true;
         saveFleet();
+        sharePlantsSoon();
         return f;
       }
     }
@@ -860,18 +875,152 @@ class AppState extends ChangeNotifier {
       cfg: cfg,
       snap: snap,
       checkedMs: DateTime.now().millisecondsSinceEpoch,
+      dirty: true,
     );
     fleet.add(p);
     if (activePlantId.isEmpty) activePlantId = p.id;
     saveFleet();
+    sharePlantsSoon();
     return p;
   }
 
   Future<void> removePlant(String id) async {
+    final gone = fleet.where((f) => f.id == id).toList();
     fleet.removeWhere((f) => f.id == id);
     if (activePlantId == id) activePlantId = fleet.isEmpty ? '' : fleet.first.id;
     await CredStore.delete('pw_$id');
     await CredStore.delete('sec_$id');
+    // a shared plant goes for every manager: the server is told now, or at the next sync when offline
+    final shared = gone.where((f) => f.sharedId.isNotEmpty).map((f) => f.sharedId);
+    if (sharesPlants && shared.isNotEmpty) {
+      plantDeletes.addAll(shared);
+      _save('plant_deletes', plantDeletes);
+      sharePlantsSoon();
+    }
+    saveFleet();
+  }
+
+  // ----- inverter plants shared by the managers -----
+  /// Managers (and above) share their inverter plants through the laptop server.
+  bool get sharesPlants => live && isEmployee && (account?.isManager ?? false);
+
+  /// Sends what was added or changed here a moment later (so a login that is still being saved is included).
+  void sharePlantsSoon() {
+    if (!sharesPlants) return;
+    _plantTimer?.cancel();
+    _plantTimer = Timer(const Duration(seconds: 2), () => unawaited(syncSharedPlants()));
+  }
+
+  bool _needsPush(FleetPlant f) => f.canShare && (f.sharedId.isEmpty || f.dirty);
+
+  void _onPlantsRev(int rev) {
+    if (!sharesPlants) return;
+    if (rev != _plantsRev || fleet.any(_needsPush) || plantDeletes.isNotEmpty) unawaited(syncSharedPlants());
+  }
+
+  /// Makes this phone's plants and the managers' shared list the same: sends plants added or changed here,
+  /// takes plants added by other managers (with their portal logins) and drops plants removed by anyone.
+  /// New plants are then read from their portals by [refreshInverters].
+  Future<void> syncSharedPlants() async {
+    final srv = server;
+    if (!sharesPlants || srv == null || _plantsBusy) return;
+    _plantsBusy = true;
+    var arrived = false;
+    try {
+      for (final sid in plantDeletes.toList()) {
+        try {
+          await srv.deletePlant(sid);
+        } on ServerException catch (e) {
+          if (e.offline) rethrow;
+        }
+        plantDeletes.remove(sid);
+        _save('plant_deletes', plantDeletes);
+      }
+      for (final f in List<FleetPlant>.from(fleet)) {
+        if (!_needsPush(f)) continue;
+        final pw = await CredStore.read('pw_${f.id}');
+        final sec = await CredStore.read('sec_${f.id}');
+        try {
+          final sp = await srv.savePlant(id: f.sharedId, label: f.label, cfg: f.cfg.toJson(), password: pw, apiSecret: sec);
+          f.sharedId = (sp['id'] as String?) ?? f.sharedId;
+          f.dirty = false;
+        } on ServerException catch (e) {
+          if (e.offline) rethrow;
+          if (e.code == 'no_plant') {
+            // somebody removed it for everyone while it was changed here
+            fleet.removeWhere((x) => x.id == f.id);
+            await CredStore.delete('pw_${f.id}');
+            await CredStore.delete('sec_${f.id}');
+          }
+        }
+      }
+      final j = await srv.plants();
+      final rows = j['plants'];
+      final seen = <String>{};
+      if (rows is List) {
+        var n = 0;
+        for (final raw in rows.whereType<Map>()) {
+          final sp = raw.cast<String, dynamic>();
+          final sid = (sp['id'] as String?) ?? '';
+          if (sid.isEmpty || !seen.add(sid)) continue;
+          final cfg = InverterConfig.fromJson(((sp['cfg'] as Map?) ?? const {}).cast<String, dynamic>());
+          final mine = FleetPlant(id: '', cfg: cfg).shareKey;
+          FleetPlant? f = fleet.where((x) => x.sharedId == sid).firstOrNull;
+          f ??= fleet.where((x) => x.sharedId.isEmpty && x.shareKey == mine).firstOrNull;
+          if (f == null) {
+            f = FleetPlant(id: '${DateTime.now().microsecondsSinceEpoch}${n++}', label: (sp['label'] as String?) ?? '', cfg: cfg, sharedId: sid);
+            fleet.add(f);
+            if (activePlantId.isEmpty) activePlantId = f.id;
+            arrived = true;
+          } else if (!f.dirty) {
+            f.sharedId = sid;
+            f.label = (sp['label'] as String?) ?? f.label;
+            f.cfg = cfg;
+          } else {
+            f.sharedId = sid;
+          }
+          if (!f.dirty) {
+            final pw = (sp['password'] as String?) ?? '';
+            final sec = (sp['apiSecret'] as String?) ?? '';
+            if (pw.isNotEmpty && await CredStore.read('pw_${f.id}') != pw) await CredStore.save('pw_${f.id}', pw);
+            if (sec.isNotEmpty && await CredStore.read('sec_${f.id}') != sec) await CredStore.save('sec_${f.id}', sec);
+          }
+        }
+        // plants another manager (or the admin) removed
+        for (final f in List<FleetPlant>.from(fleet)) {
+          if (f.sharedId.isNotEmpty && !seen.contains(f.sharedId) && !plantDeletes.contains(f.sharedId)) {
+            fleet.remove(f);
+            await CredStore.delete('pw_${f.id}');
+            await CredStore.delete('sec_${f.id}');
+          }
+        }
+        if (activePlantId.isNotEmpty && !fleet.any((f) => f.id == activePlantId)) activePlantId = fleet.isEmpty ? '' : fleet.first.id;
+      }
+      _plantsRev = (j['rev'] as num?)?.toInt() ?? _plantsRev;
+    } on ServerException catch (e) {
+      if (e.status == 403 && e.code == 'managers_only') await _purgeSharedPlants();
+    } catch (_) {
+      // the next sync tries again
+    } finally {
+      _plantsBusy = false;
+    }
+    saveFleet();
+    if (arrived) unawaited(refreshInverters(force: true));
+  }
+
+  /// Takes the shared plants (and their logins) off this phone.
+  Future<void> _purgeSharedPlants() async {
+    final shared = fleet.where((f) => f.sharedId.isNotEmpty).toList();
+    plantDeletes.clear();
+    _save('plant_deletes', plantDeletes);
+    if (shared.isEmpty) return;
+    for (final f in shared) {
+      fleet.remove(f);
+      await CredStore.delete('pw_${f.id}');
+      await CredStore.delete('sec_${f.id}');
+    }
+    if (activePlantId.isNotEmpty && !fleet.any((f) => f.id == activePlantId)) activePlantId = fleet.isEmpty ? '' : fleet.first.id;
+    _plantsRev = -1;
     saveFleet();
   }
 
@@ -904,6 +1053,7 @@ class AppState extends ChangeNotifier {
           }
         }
       } else if (isEmployee) {
+        if (sharesPlants) await syncSharedPlants();
         for (final f in List<FleetPlant>.from(fleet)) {
           final pw = await CredStore.read('pw_${f.id}');
           final sec = await CredStore.read('sec_${f.id}');

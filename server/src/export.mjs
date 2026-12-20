@@ -119,7 +119,7 @@ export function dataSheets(db, loaded, month, nowMs) {
   const attendance = { name: 'Attendance', columns: [col('Date', 12), col('Employee', 24), col('Mobile', 14), col('Check-in', 17), col('Check-out', 17), col('Hours', 8), col('In office', 10), col('Distance from office (m)', 22), col('Latitude', 12), col('Longitude', 12)], rows: [] };
   const leaves = { name: 'Leaves', columns: [col('Employee', 24), col('Mobile', 14), col('Type', 14), col('From', 12), col('To', 12), col('Days', 7), col('Status', 11), col('Decided by', 20), col('Decision note', 28), col('Reason', 36), col('Requested', 17)], rows: [] };
   const tours = { name: 'Tour bills', columns: [col('Date', 12), col('Employee', 24), col('Mobile', 14), col('Site', 28), col('Category', 16), col('Km', 8), col('Amount', 12, 'money'), col('Status', 12), col('Decided by', 20), col('Notes', 32)], rows: [] };
-  const leads = { name: 'Leads', columns: [col('Employee', 24), col('Mobile', 14), col('Lead name', 24), col('Lead mobile', 14), col('Address', 30), col('Source', 12), col('Stage', 12), col('kWp', 8), col('Notes', 36), col('Created', 17), col('Updated', 17)], rows: [] };
+  const leads = { name: 'Leads', columns: [col('Employee', 24), col('Mobile', 14), col('Lead name', 24), col('Lead mobile', 14), col('Address', 30), col('State', 16), col('Source', 12), col('Stage', 12), col('kWp', 8), col('Notes', 36), col('Created', 17), col('Updated', 17), col('Documents uploaded', 18)], rows: [] };
   const quotes = { name: 'Quotations', columns: [col('Number', 16), col('Employee', 24), col('Title', 30), col('Customer', 24), col('Customer mobile', 15), col('Place', 22), col('kWp', 8), col('Net amount', 14, 'money'), col('Created', 17)], rows: [] };
 
   for (const u of staff) {
@@ -140,7 +140,7 @@ export function dataSheets(db, loaded, month, nowMs) {
     }
     for (const l of Object.values(rec.leads || {})) {
       if (!l || l._deleted) continue;
-      leads.rows.push([nameOf(u.mobile), u.mobile, l.name, l.mobile, l.address, l.source, l.stage, l.kwp || '', l.notes, fmtIst(l.createdMs), fmtIst(l.updatedMs)]);
+      leads.rows.push([nameOf(u.mobile), u.mobile, l.name, l.mobile, l.address, l.state || '', l.source, l.stage, l.kwp || '', l.notes, fmtIst(l.createdMs), fmtIst(l.updatedMs), Array.isArray(l.docs) ? l.docs.length : 0]);
     }
     for (const q of Object.values(rec.quotes || {})) {
       if (!q || q._deleted) continue;
@@ -150,7 +150,7 @@ export function dataSheets(db, loaded, month, nowMs) {
   attendance.rows.sort((a, b) => String(b[0]).localeCompare(String(a[0])) || String(a[1]).localeCompare(String(b[1])));
   leaves.rows.sort((a, b) => String(b[3]).localeCompare(String(a[3])));
   tours.rows.sort((a, b) => String(b[0]).localeCompare(String(a[0])));
-  leads.rows.sort((a, b) => String(b[10]).localeCompare(String(a[10])));
+  leads.rows.sort((a, b) => String(b[11]).localeCompare(String(a[11])));
   quotes.rows.sort((a, b) => String(b[8]).localeCompare(String(a[8])));
 
   const salary = salarySheetTable(salarySheetFor(db, loaded, month, nowMs));

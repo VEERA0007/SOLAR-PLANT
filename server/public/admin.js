@@ -209,6 +209,8 @@ const TABS = [
   ['approvals', 'Approvals'],
   ['attendance', 'Attendance'],
   ['salary', 'Salary'],
+  ['documents', 'Lead documents'],
+  ['plants', 'Inverter plants'],
   ['hierarchy', 'Hierarchy'],
   ['backup', 'Backup and import'],
 ];
@@ -231,7 +233,7 @@ function render() {
   );
   const body = h('div', {});
   $app.replaceChildren(bar, body);
-  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, salary: viewSalary, hierarchy: viewHierarchy, backup: viewBackup };
+  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, salary: viewSalary, documents: viewDocuments, plants: viewPlants, hierarchy: viewHierarchy, backup: viewBackup };
   views[state.tab](body);
 }
 
@@ -849,6 +851,183 @@ function viewSalary(root) {
       h('button', { class: 'primary', text: 'Download this month (Excel)', onclick: (e) => run(e.currentTarget, () => downloadFile('/api/admin/export/salary.xlsx?month=' + encodeURIComponent(month.value || state.salaryMonth), 'Salary.xlsx')) }),
     ),
     out,
+  );
+  run(null, load);
+}
+
+
+// ---------- lead documents ----------
+/** Shows what a lead's documents are and lets the office download them. */
+function showLeadDocs(lead) {
+  const docs = Array.isArray(lead.docs) ? lead.docs : [];
+  const list = h('div', {});
+  if (!docs.length) list.append(h('p', { class: 'muted', text: 'No documents have been uploaded for this lead yet.' }));
+  for (const d of docs) {
+    list.append(
+      h(
+        'div',
+        { class: 'row' },
+        h('span', { class: 'grow', text: `${d.key} - ${d.name} (${Math.max(1, Math.round((d.size || 0) / 1024))} KB)` }),
+        h('button', {
+          class: 'tiny',
+          text: 'Download',
+          onclick: (e) => run(e.currentTarget, () => downloadFile(`/api/admin/lead-doc/${lead.ownerMobile}/${lead.id}/${d.id}`, d.name)),
+        }),
+      ),
+    );
+  }
+  const dlg = h('dialog', {}, h('h3', { text: `${lead.name || 'Lead'} - ${lead.state || 'state not set'}` }), h('p', { class: 'muted small', text: `Employee: ${lead.ownerName}. Stored in the data folder under docs/${lead.ownerMobile}/${lead.id}.` }), list, h('div', { class: 'row end' }, h('button', { text: 'Close', onclick: () => dlg.close() })));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+function viewDocuments(root) {
+  const editor = h('div', { class: 'card' });
+  const leadsBox = h('div', {});
+  let cfg = null;
+  let rows = [];
+  let current = '*';
+
+  const stateLabel = (s) => (s === '*' ? 'All other states (default list)' : s) + (cfg.custom.includes(s) ? '  (changed)' : '');
+
+  function drawRows(box) {
+    box.replaceChildren(
+      ...rows.map((r, i) =>
+        h(
+          'div',
+          { class: 'row mb8' },
+          h('div', { class: 'grow' }, h('input', { type: 'text', maxlength: 120, value: r.label, placeholder: 'Document name', oninput: (e) => (r.label = e.target.value) })),
+          h(
+            'div',
+            {},
+            h(
+              'select',
+              { onchange: (e) => (r.phase = e.target.value) },
+              cfg.phases.map((ph) => h('option', { value: ph, text: ph, selected: ph === r.phase })),
+            ),
+          ),
+          h('label', {}, h('input', { type: 'checkbox', checked: r.required, onchange: (e) => (r.required = e.target.checked) }), 'Needed'),
+          h('label', {}, h('input', { type: 'checkbox', checked: r.multi, onchange: (e) => (r.multi = e.target.checked) }), 'Many files'),
+          h('button', { class: 'tiny danger', text: 'Remove', onclick: () => { rows.splice(i, 1); drawRows(box); } }),
+        ),
+      ),
+    );
+  }
+
+  function drawEditor() {
+    const sel = h(
+      'select',
+      {
+        onchange: (e) => {
+          current = e.target.value;
+          rows = cfg.lists[current].map((x) => ({ ...x }));
+          drawEditor();
+        },
+      },
+      ['*', ...cfg.states].map((s) => h('option', { value: s, text: stateLabel(s), selected: s === current })),
+    );
+    const box = h('div', {});
+    drawRows(box);
+    editor.replaceChildren(
+      h('h3', { text: 'Documents needed for each state' }),
+      h('p', { class: 'muted small', text: 'Employees see this list inside every lead of that state, in this order. "Needed" ones are counted in the progress bar. The built-in list already carries the electricity company (DISCOM) name of the main states.' }),
+      field('State', sel),
+      h('div', { class: 'mt10' }, box),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { text: 'Add a document', onclick: () => { rows.push({ key: '', label: '', phase: cfg.phases[0], required: true, multi: false }); drawRows(box); } }),
+        h('button', {
+          class: 'primary',
+          text: 'Save list',
+          onclick: (e) =>
+            run(e.currentTarget, async () => {
+              await api('PUT', '/api/admin/doc-lists', { state: current, items: rows });
+              toast('Saved. Phones pick it up at their next sync.');
+              await load();
+            }),
+        }),
+        cfg.custom.includes(current)
+          ? h('button', {
+              class: 'danger',
+              text: 'Go back to the built-in list',
+              onclick: (e) =>
+                run(e.currentTarget, async () => {
+                  await api('DELETE', '/api/admin/doc-lists?state=' + encodeURIComponent(current));
+                  toast('Built-in list restored.');
+                  await load();
+                }),
+            })
+          : null,
+      ),
+    );
+  }
+
+  async function load() {
+    cfg = await api('GET', '/api/admin/doc-lists');
+    rows = cfg.lists[current].map((x) => ({ ...x }));
+    drawEditor();
+  }
+
+  async function loadLeads() {
+    const r = await api('GET', '/api/admin/team/leads?limit=500');
+    leadsBox.replaceChildren(
+      table(
+        ['Employee', 'Customer', 'State', 'Stage', 'Documents', ''],
+        r.items.map((l) => [
+          l.ownerName,
+          l.name,
+          l.state || '-',
+          l.stage,
+          String(Array.isArray(l.docs) ? l.docs.length : 0),
+          h('button', { class: 'tiny', text: 'Open', onclick: () => showLeadDocs(l) }),
+        ]),
+        'No leads yet.',
+      ),
+    );
+  }
+
+  root.append(h('h2', { text: 'Lead documents' }), editor, h('h3', { text: 'Leads and their uploaded documents' }), leadsBox);
+  run(null, load);
+  run(null, loadLeads);
+}
+
+
+// ---------- shared inverter plants ----------
+function viewPlants(root) {
+  const box = h('div', {});
+  async function load() {
+    const r = await api('GET', '/api/admin/plants');
+    box.replaceChildren(
+      table(
+        ['Plant', 'Make', 'Portal login', 'Added by', 'Updated', ''],
+        r.plants.map((p) => [
+          p.label || p.stationId || '-',
+          p.brand,
+          p.account + (p.hasPassword ? '' : ' (no password saved)'),
+          p.addedByName ? `${p.addedByName} (${p.addedBy})` : p.addedBy,
+          fmtDate(p.updatedMs),
+          h('button', {
+            class: 'tiny danger',
+            text: 'Remove',
+            onclick: (e) =>
+              run(e.currentTarget, async () => {
+                if (!confirm('Remove this plant for all managers? Their phones drop it at the next sync.')) return;
+                await api('DELETE', '/api/admin/plants/' + encodeURIComponent(p.id));
+                toast('Removed.');
+                await load();
+              }),
+          }),
+        ]),
+        'No plants have been added yet. A manager adds a plant once in the app (Inverter tab) and every manager gets it.',
+      ),
+    );
+  }
+  root.append(
+    h('h2', { text: 'Inverter plants' }),
+    h('p', { class: 'muted small', text: 'Plants added by managers in the app. Managers and above get them on every sign-in and the app reads their live values in the background. Passwords are kept in the data folder and are never shown here.' }),
+    box,
   );
   run(null, load);
 }

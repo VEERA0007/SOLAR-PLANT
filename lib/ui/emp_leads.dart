@@ -4,8 +4,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/accounts.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
+import '../core/lead_docs.dart';
 import '../core/store.dart';
 import 'emp_quotation.dart';
+import 'lead_documents_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -67,6 +69,32 @@ class _LeadsPageState extends State<LeadsPage> {
       s.emp.upsertLead(saved);
       if (mounted) toast(context, lead == null ? 'Lead added' : 'Lead updated');
     }
+  }
+
+  /// The papers of the lead, with how many of the needed ones are in.
+  Widget _docsRow(Lead l) {
+    final p = docProgress(s.emp.docItemsFor(l.state), l.docs);
+    return Padding(
+      padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LeadDocumentsPage(state: s, leadId: l.id))),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line), color: C.chip),
+          child: Row(children: [
+            Icon(Icons.folder_open_outlined, size: 18, color: C.sky),
+            const SizedBox(width: 8),
+            const Text('Documents', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            const SizedBox(width: 10),
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(99), child: LinearProgressIndicator(value: p.fraction, minHeight: 6, color: p.complete ? C.green : C.orange, backgroundColor: C.line))),
+            const SizedBox(width: 10),
+            Text(p.total == 0 ? '-' : '${p.done}/${p.total}', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5)),
+            Icon(Icons.chevron_right, size: 18, color: C.mute),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _delete(Lead l) async {
@@ -163,7 +191,7 @@ class _LeadsPageState extends State<LeadsPage> {
                                 ],
                               ),
                             ]),
-                            Text('${l.mobile}${l.address.isEmpty ? '' : ' · ${l.address}'}', style: TextStyle(color: C.mute, fontSize: 12.5)),
+                            Text('${l.mobile}${l.address.isEmpty ? '' : ' · ${l.address}'}${l.state.isEmpty ? '' : ' · ${l.state}'}', style: TextStyle(color: C.mute, fontSize: 12.5)),
                             Text('${l.source}${l.kwp > 0 ? ' · ${fmt1(l.kwp)} kW interest' : ''} · updated ${dateText(DateTime.fromMillisecondsSinceEpoch(l.updatedMs))}', style: TextStyle(color: C.mute, fontSize: 11.5)),
                             if (l.notes.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(l.notes, style: const TextStyle(fontSize: 12.5))),
                             const SizedBox(height: 4),
@@ -172,6 +200,7 @@ class _LeadsPageState extends State<LeadsPage> {
                               _Act(Icons.chat_outlined, 'WhatsApp', () => _open(Uri.parse('https://wa.me/91${normalizeMobile(l.mobile)}'))),
                               _Act(Icons.request_quote_outlined, 'Quotation', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationPage(state: s, lead: l)))),
                             ]),
+                            _docsRow(l),
                           ]),
                         ),
                       ),
@@ -210,6 +239,7 @@ class _LeadFormState extends State<_LeadForm> {
   late final address = TextEditingController(text: widget.lead?.address ?? '');
   late final notes = TextEditingController(text: widget.lead?.notes ?? '');
   late final kwp = TextEditingController(text: (widget.lead?.kwp ?? 0) > 0 ? trimKw(widget.lead!.kwp) : '');
+  late String leadState = kIndianStates.contains(widget.lead?.state) ? widget.lead!.state : (widget.lead == null ? kDefaultLeadState : '');
   late String source = _sources.contains(widget.lead?.source) ? widget.lead!.source : _sources.first;
   late String stage = kLeadStages.contains(widget.lead?.stage) ? widget.lead!.stage : kLeadStages.first;
   String error = '';
@@ -242,11 +272,13 @@ class _LeadFormState extends State<_LeadForm> {
         name: name.text.trim(),
         mobile: m,
         address: address.text.trim(),
+        state: leadState,
         source: source,
         stage: stage,
         notes: notes.text.trim(),
         kwp: double.tryParse(kwp.text.trim()) ?? 0,
         createdMs: widget.lead?.createdMs ?? now,
+        docs: widget.lead?.docs,
       ),
     );
   }
@@ -274,6 +306,15 @@ class _LeadFormState extends State<_LeadForm> {
           ),
           const FieldLabel('Place / address', icon: Icons.location_on_outlined),
           TextField(controller: address, textCapitalization: TextCapitalization.words, decoration: plainField()),
+          const FieldLabel('State (decides which documents are needed)', icon: Icons.map_outlined),
+          DropdownButtonFormField<String>(
+            initialValue: leadState.isEmpty ? null : leadState,
+            isExpanded: true,
+            hint: const Text('Choose the state'),
+            decoration: plainField(),
+            items: [for (final x in kIndianStates) DropdownMenuItem(value: x, child: Text(x, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => setState(() => leadState = v ?? leadState),
+          ),
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

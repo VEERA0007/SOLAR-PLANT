@@ -79,3 +79,5 @@ input[type="file"] { width: auto; }
 code { background: var(--chip); padding: 1px 6px; border-radius: 5px; word-break: break-all; }
 a { color: var(--brand); }
 [hidden] { display: none !important; }
+.mb8 { margin-bottom: 8px; }
+.mt10 { margin-top: 10px; }

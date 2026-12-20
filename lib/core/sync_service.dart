@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'accounts.dart';
 import 'emp_data.dart';
+import 'lead_docs.dart';
 import 'server_client.dart';
 
 /// Keeps the employee's records on the phone and on the laptop server the same.
@@ -17,8 +18,10 @@ class SyncService extends ChangeNotifier {
   final void Function(OfficeInfo office)? onOffice;
   /// Called when the server says this phone may no longer use the app (number removed or switched off).
   final void Function(String message)? onNotAllowed;
+  /// Called with the revision of the managers' shared inverter plants (only managers get one).
+  final void Function(int rev)? onPlantsRev;
 
-  SyncService({required this.emp, required this.server, required this.readPhoto, this.onOffice, this.onNotAllowed});
+  SyncService({required this.emp, required this.server, required this.readPhoto, this.onOffice, this.onNotAllowed, this.onPlantsRev});
 
   bool running = false;
   String error = '';
@@ -52,6 +55,10 @@ class SyncService extends ChangeNotifier {
         _office(resp);
       }
       await _sendPhotos();
+      await _sendDocs();
+      await _docLists(resp['docRev']);
+      final pr = resp['plantsRev'];
+      if (pr is num) onPlantsRev?.call(pr.toInt());
       lastOk = DateTime.now();
       ok = true;
     } on ServerException catch (e) {
@@ -68,6 +75,64 @@ class SyncService extends ChangeNotifier {
       unawaited(run());
     }
     return ok;
+  }
+
+  /// Lead documents: files picked on this phone go to the server once their lead is there, and files taken
+  /// out here are removed there.
+  Future<void> _sendDocs() async {
+    for (final entry in emp.docDeletes.toList()) {
+      final cut = entry.indexOf('/');
+      if (cut < 0) {
+        emp.markDocDeleteDone(entry);
+        continue;
+      }
+      try {
+        await server.deleteLeadDoc(leadId: entry.substring(0, cut), docId: entry.substring(cut + 1));
+        emp.markDocDeleteDone(entry);
+      } on ServerException catch (e) {
+        if (e.offline) rethrow;
+        _photoTries['del-$entry'] = (_photoTries['del-$entry'] ?? 0) + 1;
+        if ((_photoTries['del-$entry'] ?? 0) >= 3) emp.markDocDeleteDone(entry);
+      }
+    }
+    for (final l in emp.leads.toList()) {
+      if (emp.outbox['leads']!.containsKey(l.id)) continue; // the lead itself is not on the server yet
+      for (final d in l.docs.toList()) {
+        if (d.sent) continue;
+        final key = 'doc-${l.id}-${d.id}';
+        if ((_photoTries[key] ?? 0) >= 3) continue;
+        final bytes = await readPhoto(d.ref);
+        if (bytes == null) {
+          _photoTries[key] = 3;
+          continue;
+        }
+        try {
+          await server.putLeadDoc(leadId: l.id, docId: d.id, key: d.key, fileName: d.name, bytes: bytes);
+          emp.markDocSent(l.id, d.id);
+        } on ServerException catch (e) {
+          if (e.offline) rethrow;
+          _photoTries[key] = (_photoTries[key] ?? 0) + 1;
+        }
+      }
+    }
+  }
+
+  /// Takes the document checklists again when the office has changed them.
+  Future<void> _docLists(Object? rev) async {
+    if (rev is! num) return;
+    if (rev.toInt() == emp.docRev) return;
+    try {
+      final j = await server.docLists();
+      final lists = j['lists'];
+      if (lists is! Map) return;
+      final out = <String, List<DocItem>>{};
+      lists.forEach((k, v) {
+        if (k is String && v is List) out[k] = v.whereType<Map>().map((e) => DocItem.fromJson(e.cast<String, dynamic>())).where((i) => i.key.isNotEmpty && i.label.isNotEmpty).toList();
+      });
+      if (out.isNotEmpty) emp.setDocLists(((j['rev'] as num?) ?? rev).toInt(), out);
+    } on ServerException catch (e) {
+      if (e.offline) rethrow;
+    }
   }
 
   void _office(Map<String, dynamic> resp) {
