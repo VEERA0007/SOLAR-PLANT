@@ -210,6 +210,7 @@ const TABS = [
   ['attendance', 'Attendance'],
   ['salary', 'Salary'],
   ['documents', 'Lead documents'],
+  ['plants', 'Inverter plants'],
   ['hierarchy', 'Hierarchy'],
   ['backup', 'Backup and import'],
 ];
@@ -232,7 +233,7 @@ function render() {
   );
   const body = h('div', {});
   $app.replaceChildren(bar, body);
-  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, salary: viewSalary, documents: viewDocuments, hierarchy: viewHierarchy, backup: viewBackup };
+  const views = { overview: viewOverview, people: viewPeople, office: viewOffice, approvals: viewApprovals, attendance: viewAttendance, salary: viewSalary, documents: viewDocuments, plants: viewPlants, hierarchy: viewHierarchy, backup: viewBackup };
   views[state.tab](body);
 }
 
@@ -990,6 +991,45 @@ function viewDocuments(root) {
   root.append(h('h2', { text: 'Lead documents' }), editor, h('h3', { text: 'Leads and their uploaded documents' }), leadsBox);
   run(null, load);
   run(null, loadLeads);
+}
+
+
+// ---------- shared inverter plants ----------
+function viewPlants(root) {
+  const box = h('div', {});
+  async function load() {
+    const r = await api('GET', '/api/admin/plants');
+    box.replaceChildren(
+      table(
+        ['Plant', 'Make', 'Portal login', 'Added by', 'Updated', ''],
+        r.plants.map((p) => [
+          p.label || p.stationId || '-',
+          p.brand,
+          p.account + (p.hasPassword ? '' : ' (no password saved)'),
+          p.addedByName ? `${p.addedByName} (${p.addedBy})` : p.addedBy,
+          fmtDate(p.updatedMs),
+          h('button', {
+            class: 'tiny danger',
+            text: 'Remove',
+            onclick: (e) =>
+              run(e.currentTarget, async () => {
+                if (!confirm('Remove this plant for all managers? Their phones drop it at the next sync.')) return;
+                await api('DELETE', '/api/admin/plants/' + encodeURIComponent(p.id));
+                toast('Removed.');
+                await load();
+              }),
+          }),
+        ]),
+        'No plants have been added yet. A manager adds a plant once in the app (Inverter tab) and every manager gets it.',
+      ),
+    );
+  }
+  root.append(
+    h('h2', { text: 'Inverter plants' }),
+    h('p', { class: 'muted small', text: 'Plants added by managers in the app. Managers and above get them on every sign-in and the app reads their live values in the background. Passwords are kept in the data folder and are never shown here.' }),
+    box,
+  );
+  run(null, load);
 }
 
 // ---------- boot ----------

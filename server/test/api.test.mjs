@@ -713,3 +713,76 @@ test('lead documents: the list depends on the state and the office can change it
     await s.close();
   }
 });
+
+test('shared inverter plants: managers add once, every manager gets it, others never see it', async () => {
+  const s = await startTestServer();
+  try {
+    const admin = await adminLogin(s);
+    await addEmployee(s, admin, '9111111111', { isManager: true });
+    await addEmployee(s, admin, '9222222222');
+    const mgr = makeToken({ phone: MANAGER });
+    const mgr2 = makeToken({ phone: '+919111111111' });
+    const emp = makeToken({ phone: '+919222222222' });
+    const cust = makeToken({ phone: CUSTOMER });
+    const plant = { label: 'Ravi house', cfg: { authMode: 'website', brand: 'soliscloud', username: 'ravi@x.in', stationId: '123' }, password: 'pw-secret', apiSecret: '' };
+
+    // sessions tell managers (only) about the revision
+    assert.equal((await s.call('GET', '/api/session', { token: mgr })).data.plantsRev, 0);
+    assert.equal('plantsRev' in (await s.call('GET', '/api/session', { token: emp })).data, false);
+
+    assert.equal((await s.call('GET', '/api/plants', { token: emp })).status, 403);
+    assert.equal((await s.call('GET', '/api/plants', { token: cust })).status, 403);
+    assert.equal((await s.call('POST', '/api/plants', { token: emp, body: plant })).status, 403);
+    assert.equal((await s.call('GET', '/api/plants')).status, 401);
+
+    assert.equal((await s.call('POST', '/api/plants', { token: mgr, body: { cfg: { brand: '' } } })).status, 400);
+    const added = await s.call('POST', '/api/plants', { token: mgr, body: plant });
+    assert.equal(added.status, 200, JSON.stringify(added.data));
+    const id = added.data.plant.id;
+    assert.equal(added.data.rev, 1);
+
+    // the other manager gets it, with the login the phone needs
+    const list = await s.call('GET', '/api/plants', { token: mgr2 });
+    assert.equal(list.data.plants.length, 1);
+    assert.equal(list.data.plants[0].password, 'pw-secret');
+    assert.equal(list.data.plants[0].addedBy, '9533334645');
+    assert.equal((await s.call('GET', '/api/session', { token: mgr2 })).data.plantsRev, 1);
+    const sync = await s.call('POST', '/api/sync', { token: mgr2, body: { since: 0, push: {} } });
+    assert.equal(sync.data.plantsRev, 1);
+
+    // the same login added again on another phone is the same plant
+    const again = await s.call('POST', '/api/plants', { token: mgr2, body: { ...plant, label: 'Ravi house (roof)' } });
+    assert.equal(again.data.plant.id, id);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 1);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants[0].label, 'Ravi house (roof)');
+
+    // editing keeps the saved password when the phone sends none
+    const edit = await s.call('PUT', `/api/plants/${id}`, { token: mgr, body: { ...plant, password: '', label: 'Renamed' } });
+    assert.equal(edit.data.plant.password, 'pw-secret');
+    assert.equal(edit.data.plant.label, 'Renamed');
+    assert.equal((await s.call('PUT', '/api/plants/pnope', { token: mgr, body: plant })).status, 404);
+
+    // admin console lists it without any password
+    const ad = await s.call('GET', '/api/admin/plants', { admin });
+    assert.equal(ad.data.plants.length, 1);
+    assert.equal(JSON.stringify(ad.data).includes('pw-secret'), false);
+    assert.equal(ad.data.plants[0].hasPassword, true);
+    assert.equal((await s.call('GET', '/api/admin/plants')).status, 401);
+
+    // it is kept in the data folder and survives a restart of the server's own cache
+    const saved = JSON.parse(await fs.readFile(path.join(s.config.dataDir, 'directory.json'), 'utf8'));
+    assert.equal(saved.plants.length, 1);
+
+    // remove: a manager, then the admin
+    assert.equal((await s.call('DELETE', `/api/plants/${id}`, { token: emp })).status, 403);
+    const rev = (await s.call('GET', '/api/plants', { token: mgr })).data.rev;
+    assert.equal((await s.call('DELETE', `/api/plants/${id}`, { token: mgr2 })).data.removed, true);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 0);
+    assert.ok((await s.call('GET', '/api/plants', { token: mgr })).data.rev > rev);
+    const again2 = await s.call('POST', '/api/plants', { token: mgr, body: plant });
+    assert.equal((await s.call('DELETE', `/api/admin/plants/${again2.data.plant.id}`, { admin })).data.removed, true);
+    assert.equal((await s.call('GET', '/api/plants', { token: mgr })).data.plants.length, 0);
+  } finally {
+    await s.close();
+  }
+});

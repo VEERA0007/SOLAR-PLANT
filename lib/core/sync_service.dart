@@ -18,8 +18,10 @@ class SyncService extends ChangeNotifier {
   final void Function(OfficeInfo office)? onOffice;
   /// Called when the server says this phone may no longer use the app (number removed or switched off).
   final void Function(String message)? onNotAllowed;
+  /// Called with the revision of the managers' shared inverter plants (only managers get one).
+  final void Function(int rev)? onPlantsRev;
 
-  SyncService({required this.emp, required this.server, required this.readPhoto, this.onOffice, this.onNotAllowed});
+  SyncService({required this.emp, required this.server, required this.readPhoto, this.onOffice, this.onNotAllowed, this.onPlantsRev});
 
   bool running = false;
   String error = '';
@@ -55,6 +57,8 @@ class SyncService extends ChangeNotifier {
       await _sendPhotos();
       await _sendDocs();
       await _docLists(resp['docRev']);
+      final pr = resp['plantsRev'];
+      if (pr is num) onPlantsRev?.call(pr.toInt());
       lastOk = DateTime.now();
       ok = true;
     } on ServerException catch (e) {

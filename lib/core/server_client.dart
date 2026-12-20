@@ -145,6 +145,23 @@ class ServerClient {
     return res.bodyBytes;
   }
 
+  /// Manager only: the inverter plants all managers share, with the portal logins.
+  Future<Map<String, dynamic>> plants() async => _json(await _call('GET', '/api/plants'));
+
+  /// Manager only: adds a plant (or updates the plant [id]). The same portal login is never listed twice.
+  Future<Map<String, dynamic>> savePlant({String id = '', required String label, required Map<String, dynamic> cfg, String password = '', String apiSecret = ''}) async {
+    final body = {'label': label, 'cfg': cfg, 'password': password, 'apiSecret': apiSecret};
+    final j = await _json(await _call(id.isEmpty ? 'POST' : 'PUT', id.isEmpty ? '/api/plants' : '/api/plants/$id', body: body));
+    final p = j['plant'];
+    if (p is! Map) throw const ServerException(502, 'bad_reply', 'The server sent something unexpected.');
+    return p.cast<String, dynamic>();
+  }
+
+  /// Manager only: removes a plant for every manager.
+  Future<void> deletePlant(String id) async {
+    await _json(await _call('DELETE', '/api/plants/$id'));
+  }
+
   /// Manager only: records of the whole team.
   Future<List<Map<String, dynamic>>> team(String kind, {String status = '', String day = '', int limit = 300}) async {
     final q = <String, String>{if (status.isNotEmpty) 'status': status, if (day.isNotEmpty) 'day': day, 'limit': '$limit'};

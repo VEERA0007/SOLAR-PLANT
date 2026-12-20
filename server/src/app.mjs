@@ -9,6 +9,7 @@ import { decide, syncOwn, teamItems } from './sync.mjs';
 import { importTsDirectory } from './import-ts.mjs';
 import { buildDataWorkbook, buildSalaryWorkbook, istMonth, loadAll, salarySheetFor, writeExcelFiles } from './export.mjs';
 import { isMonth } from './salary.mjs';
+import { newPlantId, plantForAdmin, plantForPhone, plantKey, sanitizePlant } from './plants.mjs';
 import { DOC_MIME, MAX_DOCS_PER_LEAD, MAX_FILES_PER_ITEM, PHASES, STATES, cleanFileName, cleanState, detectDocument, effectiveLists, sanitizeDocItems } from './docs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -128,6 +129,39 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
   function requireManager(user) {
     requireEmployee(user);
     if (!user.isManager) throw new HttpError(403, 'managers_only', 'Only managers can use this.');
+  }
+
+  /** Managers are told when the shared inverter plants change, so their phones can fetch them. */
+  function plantsRevFor(user) {
+    return user && user.role === 'employee' && user.isManager ? { plantsRev: db.dir.plantsRev || 0 } : {};
+  }
+
+  /** Adds a plant, or updates the one that already has this portal login (the same plant is never listed twice). */
+  async function savePlant(user, id, body) {
+    let clean;
+    try {
+      clean = sanitizePlant(body);
+    } catch (e) {
+      throw new HttpError(400, 'bad_plant', e.message);
+    }
+    return db.mutateDirectory((dir) => {
+      const list = Array.isArray(dir.plants) ? dir.plants : (dir.plants = []);
+      const key = plantKey(clean.cfg);
+      let at = id ? list.findIndex((x) => x.id === id) : -1;
+      if (id && at < 0) throw new HttpError(404, 'no_plant', 'This plant was removed by someone else.');
+      if (at < 0) at = list.findIndex((x) => plantKey(x.cfg) === key);
+      const stamp = now();
+      let plant;
+      if (at >= 0) {
+        plant = { ...list[at], label: clean.label, cfg: clean.cfg, password: clean.password || list[at].password || '', apiSecret: clean.apiSecret || list[at].apiSecret || '', updatedMs: stamp };
+        list[at] = plant;
+      } else {
+        plant = { id: newPlantId(), ...clean, addedBy: user.mobile, addedByName: user.name || '', addedMs: stamp, updatedMs: stamp };
+        list.push(plant);
+      }
+      dir.plantsRev = (dir.plantsRev || 0) + 1;
+      return plant;
+    });
   }
 
   function officeForPhone() {
@@ -279,7 +313,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     // --- phones ---
     if (method === 'GET' && p === '/api/session') {
       const user = await authUser(req);
-      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version, docRev: db.dir.docRev || 0 });
+      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version, docRev: db.dir.docRev || 0, ...plantsRevFor(user) });
     }
 
     if (method === 'POST' && p === '/api/sync') {
@@ -287,7 +321,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       requireEmployee(user);
       const body = await readJsonBody(req);
       const r = await syncOwn(db, user, body, now());
-      return send(res, 200, { ok: true, ...r, office: officeForPhone(), docRev: db.dir.docRev || 0 });
+      return send(res, 200, { ok: true, ...r, office: officeForPhone(), docRev: db.dir.docRev || 0, ...plantsRevFor(user) });
     }
 
     if (method === 'POST' && p === '/api/quote-number') {
@@ -393,6 +427,42 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       requireEmployee(user);
       if (m[1] !== user.mobile && !user.isManager) throw new HttpError(403, 'managers_only', 'You can only open the documents of your own leads.');
       return sendLeadDoc(res, m[1], m[2], m[3]);
+    }
+
+    // --- shared inverter plants (managers and above) ---
+    if (method === 'GET' && p === '/api/plants') {
+      const user = await authUser(req);
+      requireManager(user);
+      const list = Array.isArray(db.dir.plants) ? db.dir.plants : [];
+      return send(res, 200, { ok: true, rev: db.dir.plantsRev || 0, plants: list.map(plantForPhone) });
+    }
+
+    if (method === 'POST' && p === '/api/plants') {
+      const user = await authUser(req);
+      requireManager(user);
+      const plant = await savePlant(user, '', await readJsonBody(req));
+      return send(res, 200, { ok: true, rev: db.dir.plantsRev || 0, plant: plantForPhone(plant) });
+    }
+
+    m = /^\/api\/plants\/([A-Za-z0-9_-]{1,40})$/.exec(p);
+    if (method === 'PUT' && m) {
+      const user = await authUser(req);
+      requireManager(user);
+      const plant = await savePlant(user, m[1], await readJsonBody(req));
+      return send(res, 200, { ok: true, rev: db.dir.plantsRev || 0, plant: plantForPhone(plant) });
+    }
+    if (method === 'DELETE' && m) {
+      const user = await authUser(req);
+      requireManager(user);
+      const removed = await db.mutateDirectory((dir) => {
+        const list = Array.isArray(dir.plants) ? dir.plants : [];
+        const at = list.findIndex((x) => x.id === m[1]);
+        if (at < 0) return false;
+        list.splice(at, 1);
+        dir.plantsRev = (dir.plantsRev || 0) + 1;
+        return true;
+      });
+      return send(res, 200, { ok: true, removed, rev: db.dir.plantsRev || 0 });
     }
 
     m = /^\/api\/team\/(attendance|leaves|tours|leads|quotes)$/.exec(p);
@@ -538,6 +608,23 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       } catch (e) {
         throw new HttpError(400, 'cannot_decide', e.message);
       }
+    }
+
+    if (method === 'GET' && p === '/api/admin/plants') {
+      const list = Array.isArray(db.dir.plants) ? db.dir.plants : [];
+      return send(res, 200, { ok: true, rev: db.dir.plantsRev || 0, plants: list.map(plantForAdmin) });
+    }
+    m = /^\/api\/admin\/plants\/([A-Za-z0-9_-]{1,40})$/.exec(p);
+    if (method === 'DELETE' && m) {
+      const removed = await db.mutateDirectory((dir) => {
+        const list = Array.isArray(dir.plants) ? dir.plants : [];
+        const at = list.findIndex((x) => x.id === m[1]);
+        if (at < 0) return false;
+        list.splice(at, 1);
+        dir.plantsRev = (dir.plantsRev || 0) + 1;
+        return true;
+      });
+      return send(res, 200, { ok: true, removed });
     }
 
     if (method === 'GET' && p === '/api/admin/doc-lists') {
