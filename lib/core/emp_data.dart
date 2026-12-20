@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'lead_docs.dart';
 
 String dayKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -198,39 +199,54 @@ const List<String> kLeadStages = ['New', 'Site survey', 'Quotation sent', 'Negot
 
 class Lead {
   final String id;
-  String name, mobile, address, source, stage, notes;
+  String name, mobile, address, state, source, stage, notes;
   double kwp;
   final int createdMs;
   int updatedMs;
+  /// Papers kept in this lead (the checklist depends on [state]). The server keeps the master list.
+  List<LeadDoc> docs;
   Lead({
     required this.id,
     required this.name,
     required this.mobile,
     this.address = '',
+    this.state = '',
     this.source = 'Walk-in',
     this.stage = 'New',
     this.notes = '',
     this.kwp = 0,
     required this.createdMs,
     int? updatedMs,
-  }) : updatedMs = updatedMs ?? createdMs;
+    List<LeadDoc>? docs,
+  })  : updatedMs = updatedMs ?? createdMs,
+        docs = docs ?? [];
 
   Map<String, dynamic> toJson() => {
-        'id': id, 'name': name, 'mobile': mobile, 'address': address, 'source': source, 'stage': stage,
+        'id': id, 'name': name, 'mobile': mobile, 'address': address, 'state': state, 'source': source, 'stage': stage,
         'notes': notes, 'kwp': kwp, 'createdMs': createdMs, 'updatedMs': updatedMs,
+        'docs': docs.map((d) => d.toJson()).toList(),
       };
-  factory Lead.fromJson(Map<String, dynamic> j) => Lead(
-        id: (j['id'] as String?) ?? '',
-        name: (j['name'] as String?) ?? '',
-        mobile: (j['mobile'] as String?) ?? '',
-        address: (j['address'] as String?) ?? '',
-        source: (j['source'] as String?) ?? 'Walk-in',
-        stage: (j['stage'] as String?) ?? 'New',
-        notes: (j['notes'] as String?) ?? '',
-        kwp: (j['kwp'] as num?)?.toDouble() ?? 0,
-        createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
-        updatedMs: (j['updatedMs'] as num?)?.toInt(),
-      );
+
+  /// What is sent to the server: the papers have their own calls, so they are left out.
+  Map<String, dynamic> pushJson() => {...toJson()}..remove('docs');
+
+  factory Lead.fromJson(Map<String, dynamic> j) {
+    final raw = j['docs'];
+    return Lead(
+      id: (j['id'] as String?) ?? '',
+      name: (j['name'] as String?) ?? '',
+      mobile: (j['mobile'] as String?) ?? '',
+      address: (j['address'] as String?) ?? '',
+      state: (j['state'] as String?) ?? '',
+      source: (j['source'] as String?) ?? 'Walk-in',
+      stage: (j['stage'] as String?) ?? 'New',
+      notes: (j['notes'] as String?) ?? '',
+      kwp: (j['kwp'] as num?)?.toDouble() ?? 0,
+      createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
+      updatedMs: (j['updatedMs'] as num?)?.toInt(),
+      docs: raw is List ? raw.whereType<Map>().map((e) => LeadDoc.fromJson(e.cast<String, dynamic>())).where((d) => d.id.isNotEmpty).toList() : null,
+    );
+  }
 }
 
 /// A quotation that was generated, kept so it can be downloaded again.
@@ -298,6 +314,11 @@ class EmpData extends ChangeNotifier {
   /// Changes waiting to be sent: kind -> id -> 'u' (new / changed) or 'd' (deleted).
   final Map<String, Map<String, String>> outbox = {for (final k in kSyncKinds) k: <String, String>{}};
   final Map<String, int> _ver = {};
+  /// Papers that were removed on this phone and still have to be removed on the server: 'leadId/docId'.
+  final List<String> docDeletes = [];
+  /// Revision of the document checklists last taken from the server (-1: never).
+  int docRev = -1;
+  Map<String, List<DocItem>> _docLists = {};
   /// Switched on by the app when a laptop server is connected.
   bool track = false;
   /// Called after every local change so a sync can be scheduled.
@@ -335,6 +356,31 @@ class EmpData extends ChangeNotifier {
     owner = p.getString('emp_owner') ?? '';
     cursor = p.getInt('emp_cursor') ?? 0;
     photoSynced = p.getString('emp_photo_synced') ?? '';
+    docDeletes.clear();
+    try {
+      final raw = p.getString('emp_doc_deletes');
+      if (raw != null) {
+        final v = jsonDecode(raw);
+        if (v is List) docDeletes.addAll(v.whereType<String>());
+      }
+    } catch (_) {}
+    _docLists = {};
+    docRev = -1;
+    try {
+      final raw = p.getString('emp_doc_lists');
+      if (raw != null) {
+        final v = jsonDecode(raw);
+        if (v is Map) {
+          docRev = (v['rev'] as num?)?.toInt() ?? -1;
+          final lists = v['lists'];
+          if (lists is Map) {
+            lists.forEach((k, items) {
+              if (k is String && items is List) _docLists[k] = items.whereType<Map>().map((e) => DocItem.fromJson(e.cast<String, dynamic>())).where((i) => i.key.isNotEmpty && i.label.isNotEmpty).toList();
+            });
+          }
+        }
+      }
+    } catch (_) {}
     for (final k in kSyncKinds) {
       outbox[k]!.clear();
     }
@@ -462,6 +508,95 @@ class EmpData extends ChangeNotifier {
     leads.removeWhere((e) => e.id == id);
     _changed('leads', id, deleted: true);
     saveLeads();
+  }
+
+  // ---------- lead documents ----------
+  /// The checklist for a customer in [state]: the office's list when the server has sent one, else the built-in list.
+  List<DocItem> docItemsFor(String state) => _docLists[state] ?? _docLists['*'] ?? builtInDocs(state);
+
+  bool get hasDocLists => _docLists.isNotEmpty;
+
+  /// Keeps the checklists the server sent. Lists that are the same as the built-in ones are not stored.
+  void setDocLists(int rev, Map<String, List<DocItem>> lists) {
+    String sig(List<DocItem> l) => jsonEncode(l.map((e) => e.toJson()).toList());
+    final keep = <String, List<DocItem>>{};
+    lists.forEach((state, items) {
+      if (sig(items) != sig(builtInDocs(state == '*' ? '' : state))) keep[state] = items;
+    });
+    _docLists = keep;
+    docRev = rev;
+    _put('emp_doc_lists', {'rev': rev, 'lists': keep.map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()))});
+    notifyListeners();
+  }
+
+  Lead? leadById(String id) {
+    for (final l in leads) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  void _persistLeads() {
+    _put('emp_leads', leads.map((e) => e.toJson()).toList());
+    notifyListeners();
+  }
+
+  /// Puts a file into a lead. It is sent to the server by the next sync.
+  void addLeadDoc(String leadId, LeadDoc d) {
+    final l = leadById(leadId);
+    if (l == null) return;
+    l.docs.removeWhere((x) => x.id == d.id);
+    l.docs.add(d);
+    _persistLeads();
+    if (track) onLocalChange?.call();
+  }
+
+  /// Takes a file out of a lead. A file the server already has is removed there by the next sync.
+  void removeLeadDoc(String leadId, String docId) {
+    final l = leadById(leadId);
+    if (l == null) return;
+    final i = l.docs.indexWhere((x) => x.id == docId);
+    if (i < 0) return;
+    final d = l.docs.removeAt(i);
+    if (d.sent && track) {
+      docDeletes.add('$leadId/$docId');
+      _put('emp_doc_deletes', docDeletes);
+    }
+    _persistLeads();
+    if (track) onLocalChange?.call();
+  }
+
+  /// Saves that a file reached the server.
+  void markDocSent(String leadId, String docId) {
+    final l = leadById(leadId);
+    if (l == null) return;
+    for (final d in l.docs) {
+      if (d.id == docId) d.sent = true;
+    }
+    _persistLeads();
+  }
+
+  void markDocDeleteDone(String entry) {
+    docDeletes.remove(entry);
+    _put('emp_doc_deletes', docDeletes);
+  }
+
+  /// The server's list of a lead's files, with the copies kept on this phone: files still waiting to be sent stay,
+  /// files taken out here are not shown again before the server has removed them.
+  List<LeadDoc> _mergeDocs(String leadId, List<LeadDoc> local, List<LeadDoc> server) {
+    final out = <LeadDoc>[];
+    for (final sv in server) {
+      if (docDeletes.contains('$leadId/${sv.id}')) continue;
+      final mine = local.where((x) => x.id == sv.id).toList();
+      if (mine.isNotEmpty) sv.ref = mine.first.ref;
+      sv.sent = true;
+      out.add(sv);
+    }
+    for (final d in local) {
+      if (!d.sent && !out.any((x) => x.id == d.id)) out.add(d);
+    }
+    out.sort((a, b) => a.ms.compareTo(b.ms));
+    return out;
   }
 
   // ---------- quotations ----------
@@ -608,7 +743,7 @@ class EmpData extends ChangeNotifier {
         return null;
       case 'leads':
         for (final l in leads) {
-          if (l.id == id) return l.toJson();
+          if (l.id == id) return l.pushJson();
         }
         return null;
       case 'quotes':
@@ -712,9 +847,15 @@ class EmpData extends ChangeNotifier {
         }
         final fresh = Lead.fromJson(m);
         if (i >= 0) {
-          // the newest edit wins
-          if (fresh.updatedMs >= leads[i].updatedMs) leads[i] = fresh;
+          // the newest edit wins; the papers always come from the server (plus what is still waiting to be sent)
+          fresh.docs = _mergeDocs(id, leads[i].docs, fresh.docs);
+          if (fresh.updatedMs >= leads[i].updatedMs) {
+            leads[i] = fresh;
+          } else {
+            leads[i].docs = fresh.docs;
+          }
         } else {
+          fresh.docs = _mergeDocs(id, const [], fresh.docs);
           leads.add(fresh);
         }
       }
@@ -772,13 +913,14 @@ class EmpData extends ChangeNotifier {
     cursor = 0;
     owner = '';
     photoSynced = '';
+    docDeletes.clear();
     for (final k in kSyncKinds) {
       outbox[k]!.clear();
     }
     _ver.clear();
     final p = _p;
     if (p != null) {
-      for (final k in ['emp_att', 'emp_leaves', 'emp_tours', 'emp_leads', 'emp_quotes', 'emp_photo', 'emp_quote_seq', 'emp_owner', 'emp_cursor', 'emp_photo_synced', 'emp_outbox', 'emp_personal']) {
+      for (final k in ['emp_att', 'emp_leaves', 'emp_tours', 'emp_leads', 'emp_quotes', 'emp_photo', 'emp_quote_seq', 'emp_owner', 'emp_cursor', 'emp_photo_synced', 'emp_outbox', 'emp_personal', 'emp_doc_deletes']) {
         p.remove(k);
       }
     }

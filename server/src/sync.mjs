@@ -58,7 +58,9 @@ export function mergeIncoming(kind, existing, incoming, ctx) {
       return { reason: 'Already saved.' };
     }
     case 'leads': {
-      if (!alive || incoming.updatedMs >= (alive.updatedMs || 0)) return { item: incoming };
+      // the papers of a lead are kept by the server (uploads and removals have their own calls),
+      // so an older copy of the lead on a phone can never bring back a removed paper
+      if (!alive || incoming.updatedMs >= (alive.updatedMs || 0)) return { item: { ...incoming, docs: alive && Array.isArray(alive.docs) ? alive.docs : [] } };
       return { reason: 'A newer version is already saved.' };
     }
     case 'quotes': {

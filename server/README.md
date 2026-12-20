@@ -47,6 +47,7 @@ For phones elsewhere you need an internet address, see **Reaching the laptop fro
 | Approvals | Leave requests and tour bills waiting (managers can also do this in the app) |
 | Attendance | Who checked in on any day, in office or field, distance, and the live photo |
 | Salary | Monthly sheet per employee: salary, days without pay, tour bills to reimburse, admin bonus or deduction, net to pay. Download as Excel |
+| Lead documents | The list of documents each state needs (change it per state, or one default for all other states), and every lead with the files its employee uploaded (download from here) |
 | Hierarchy | The reporting ladder employees see in their profile |
 | Backup and import | Take a snapshot now; make the Excel files now or download them; change the admin e-mail or password; import the old TypeScript app's `local-solar-directory.json` |
 
@@ -67,6 +68,7 @@ internet does **not** expose it. (Setting `ADMIN_ALLOW_REMOTE=1` turns that off;
 <SOLAR_DATA_DIR>/directory.json          people, office, hierarchy, admin password hash, quote counters
 <SOLAR_DATA_DIR>/records/<mobile>.json   one employee's attendance, leaves, tour bills, leads, quotations
 <SOLAR_DATA_DIR>/photos/<mobile>/...     check-in photos and profile photos
+<SOLAR_DATA_DIR>/docs/<mobile>/<lead id>/...   the documents of each lead, kept under the employee who owns the lead
 <SOLAR_DATA_DIR>/excel/Solar Plant data.xlsx   everything in one Excel file (People, Attendance, Leaves, Tour bills, Leads, Quotations, Salary)
 <SOLAR_DATA_DIR>/excel/Salary <YYYY-MM>.xlsx   the monthly salary sheet (rewritten every 6 hours and on "Make the Excel files now")
 <SOLAR_BACKUP_DIR>/...                   the same files, copied after every save

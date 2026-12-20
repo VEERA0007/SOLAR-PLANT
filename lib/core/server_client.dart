@@ -124,6 +124,27 @@ class ServerClient {
     return res.bodyBytes;
   }
 
+  /// The checklists of documents for every state, and the revision they belong to.
+  Future<Map<String, dynamic>> docLists() async => _json(await _call('GET', '/api/doc-lists'));
+
+  /// Uploads one document of a lead. [docId] is made on the phone, so sending it again replaces the same file.
+  Future<void> putLeadDoc({required String leadId, required String docId, required String key, required String fileName, required Uint8List bytes}) async {
+    await _json(await _call('PUT', '/api/lead-doc/$leadId/$docId', body: {'key': key, 'fileName': fileName, 'dataBase64': base64Encode(bytes)}, timeout: const Duration(seconds: 120)));
+  }
+
+  /// Removes one document of a lead (a document the server no longer has counts as removed).
+  Future<void> deleteLeadDoc({required String leadId, required String docId}) async {
+    await _json(await _call('DELETE', '/api/lead-doc/$leadId/$docId'));
+  }
+
+  /// The file of a document (the owner's, or any employee's for a manager). Null when the server does not have it.
+  Future<Uint8List?> getLeadDoc(String owner, String leadId, String docId) async {
+    final res = await _call('GET', '/api/lead-doc/$owner/$leadId/$docId', timeout: const Duration(seconds: 120));
+    if (res.statusCode == 404) return null;
+    if (res.statusCode < 200 || res.statusCode >= 300) throw _error(res);
+    return res.bodyBytes;
+  }
+
   /// Manager only: records of the whole team.
   Future<List<Map<String, dynamic>>> team(String kind, {String status = '', String day = '', int limit = 300}) async {
     final q = <String, String>{if (status.isNotEmpty) 'status': status, if (day.isNotEmpty) 'day': day, 'limit': '$limit'};

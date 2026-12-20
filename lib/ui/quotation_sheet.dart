@@ -1,8 +1,11 @@
+import 'dart:io' show File;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/accounts.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
+import '../core/lead_docs.dart';
 import '../core/quotation.dart';
 import '../core/store.dart';
 import '../export/quotation_share.dart';
@@ -13,14 +16,16 @@ import 'widgets.dart';
 /// The one download window used by Quick Estimator, Give a Quotation and the Estimator tab.
 /// It builds the PDF and Word file from the same [QuotationInput]: the full 7-page quotation, or with [short] (Quick
 /// Estimator) the 5-page proposal: cover, proposal page, price schedule, scope page and closing page.
-Future<void> showQuotationSheet(BuildContext context, AppState s, QuotationInput input, {bool short = false}) {
+///
+/// With a [leadId] the file that is created is also kept in that lead's Documents (under "Quotation").
+Future<void> showQuotationSheet(BuildContext context, AppState s, QuotationInput input, {bool short = false, String? leadId}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: C.card,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _QuotationSheet(state: s, input: input.copy(), short: short),
+    builder: (_) => _QuotationSheet(state: s, input: input.copy(), short: short, leadId: leadId),
   );
 }
 
@@ -39,7 +44,8 @@ class _QuotationSheet extends StatefulWidget {
   final AppState state;
   final QuotationInput input;
   final bool short;
-  const _QuotationSheet({required this.state, required this.input, this.short = false});
+  final String? leadId;
+  const _QuotationSheet({required this.state, required this.input, this.short = false, this.leadId});
   @override
   State<_QuotationSheet> createState() => _QuotationSheetState();
 }
@@ -145,6 +151,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
         createdMs: DateTime.now().millisecondsSinceEpoch,
         data: q.toJson(),
       ));
+      await _keepInLead(saved, word);
       if (!mounted) return;
       setState(() {
         busy = false;
@@ -158,6 +165,20 @@ class _QuotationSheetState extends State<_QuotationSheet> {
         msgErr = true;
         msg = 'Could not create the file: $e';
       });
+    }
+  }
+
+  /// The file also goes into the lead's Documents, so the quotation is kept with the rest of the job.
+  Future<void> _keepInLead(String path, bool word) async {
+    final id = widget.leadId;
+    if (id == null || path.isEmpty || kIsWeb || s.emp.leadById(id) == null) return;
+    try {
+      final size = await File(path).length();
+      final name = path.split(RegExp(r'[\\/]')).last;
+      final safe = q.quoteNumber.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+      s.emp.addLeadDoc(id, LeadDoc(id: 'q-$safe-${word ? 'docx' : 'pdf'}', key: 'quotation', name: name, mime: mimeFromName(name), size: size, ms: DateTime.now().millisecondsSinceEpoch, ref: path));
+    } catch (_) {
+      // the quotation itself is made; keeping a copy in the lead is a bonus
     }
   }
 

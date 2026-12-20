@@ -9,6 +9,7 @@ import { decide, syncOwn, teamItems } from './sync.mjs';
 import { importTsDirectory } from './import-ts.mjs';
 import { buildDataWorkbook, buildSalaryWorkbook, istMonth, loadAll, salarySheetFor, writeExcelFiles } from './export.mjs';
 import { isMonth } from './salary.mjs';
+import { DOC_MIME, MAX_DOCS_PER_LEAD, MAX_FILES_PER_ITEM, PHASES, STATES, cleanFileName, cleanState, detectDocument, effectiveLists, sanitizeDocItems } from './docs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, '..', 'public');
@@ -214,6 +215,20 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     };
   }
 
+  /** Sends one stored lead document (used by the phones and by the admin console). */
+  async function sendLeadDoc(res, owner, leadId, docId) {
+    const rec = await db.records(owner);
+    const lead = rec.leads[leadId];
+    const doc = lead && !lead._deleted && Array.isArray(lead.docs) ? lead.docs.find((x) => x.id === docId) : null;
+    const buf = doc ? await store.readBytes(`docs/${owner}/${leadId}/${docId}.${doc.ext}`) : null;
+    if (!doc || !buf) throw new HttpError(404, 'not_found', 'That document is not on the server.');
+    return send(res, 200, buf, {
+      'Content-Type': DOC_MIME[doc.ext] || 'application/octet-stream',
+      'Content-Disposition': `inline; filename="${cleanFileName(doc.name, doc.ext).replace(/"/g, '')}"`,
+      'Cache-Control': 'private, max-age=300',
+    });
+  }
+
   // ---------- static admin page ----------
   async function serveStatic(res, file, type) {
     try {
@@ -264,7 +279,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     // --- phones ---
     if (method === 'GET' && p === '/api/session') {
       const user = await authUser(req);
-      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version });
+      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version, docRev: db.dir.docRev || 0 });
     }
 
     if (method === 'POST' && p === '/api/sync') {
@@ -272,7 +287,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       requireEmployee(user);
       const body = await readJsonBody(req);
       const r = await syncOwn(db, user, body, now());
-      return send(res, 200, { ok: true, ...r, office: officeForPhone() });
+      return send(res, 200, { ok: true, ...r, office: officeForPhone(), docRev: db.dir.docRev || 0 });
     }
 
     if (method === 'POST' && p === '/api/quote-number') {
@@ -312,6 +327,72 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
         if (buf) return send(res, 200, buf, { 'Content-Type': EXT_MIME[ext], 'Cache-Control': 'private, max-age=300' });
       }
       throw new HttpError(404, 'not_found', 'No picture.');
+    }
+
+    // --- lead documents ---
+    if (method === 'GET' && p === '/api/doc-lists') {
+      const user = await authUser(req);
+      requireEmployee(user);
+      return send(res, 200, { ok: true, rev: db.dir.docRev || 0, states: STATES, phases: PHASES, lists: effectiveLists(db.dir) });
+    }
+
+    m = /^\/api\/lead-doc\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})$/.exec(p);
+    if (method === 'PUT' && m) {
+      const user = await authUser(req);
+      requireEmployee(user);
+      const [, leadId, docId] = m;
+      const body = await readJsonBody(req);
+      const buf = Buffer.from(typeof body.dataBase64 === 'string' ? body.dataBase64 : '', 'base64');
+      const kind = detectDocument(buf, body.fileName);
+      if (!kind) throw new HttpError(400, 'bad_document', 'Send a PDF, a picture (JPEG, PNG or WebP) or a Word or Excel file.');
+      const maxBytes = Math.floor(config.maxBodyBytes * 0.72);
+      if (buf.length > maxBytes) throw new HttpError(413, 'too_large', `That file is too big. Send one under ${Math.floor(maxBytes / 1048576)} MB.`);
+      const key = cleanId(body.key) || 'other';
+      const entry = { id: docId, key, name: cleanFileName(body.fileName, kind.ext), size: buf.length, mime: kind.mime, ext: kind.ext, ms: now(), by: user.mobile };
+      await db.mutateRecords(user.mobile, async (rec) => {
+        const lead = rec.leads[leadId];
+        if (!lead || lead._deleted) throw new HttpError(404, 'no_lead', 'This lead is not saved on the server yet. It will go after the next sync.');
+        const docs = Array.isArray(lead.docs) ? lead.docs.slice() : [];
+        const at = docs.findIndex((x) => x.id === docId);
+        if (at < 0) {
+          if (docs.length >= MAX_DOCS_PER_LEAD) throw new HttpError(400, 'too_many_documents', 'This lead already has the most documents it can hold.');
+          if (docs.filter((x) => x.key === key).length >= MAX_FILES_PER_ITEM) throw new HttpError(400, 'too_many_documents', 'This document already has the most files it can hold.');
+        }
+        await store.writeBytes(`docs/${user.mobile}/${leadId}/${docId}.${kind.ext}`, buf);
+        if (at >= 0) {
+          if (docs[at].ext !== kind.ext) await store.remove(`docs/${user.mobile}/${leadId}/${docId}.${docs[at].ext}`);
+          docs[at] = entry;
+        } else {
+          docs.push(entry);
+        }
+        rec.leads[leadId] = { ...lead, docs, _ms: now() };
+      });
+      return send(res, 200, { ok: true, doc: entry });
+    }
+
+    if (method === 'DELETE' && m) {
+      const user = await authUser(req);
+      requireEmployee(user);
+      const [, leadId, docId] = m;
+      const removed = await db.mutateRecords(user.mobile, async (rec) => {
+        const lead = rec.leads[leadId];
+        if (!lead || lead._deleted || !Array.isArray(lead.docs)) return false;
+        const at = lead.docs.findIndex((x) => x.id === docId);
+        if (at < 0) return false;
+        const [gone] = lead.docs.splice(at, 1);
+        await store.remove(`docs/${user.mobile}/${leadId}/${docId}.${gone.ext}`);
+        rec.leads[leadId] = { ...lead, docs: lead.docs, _ms: now() };
+        return true;
+      });
+      return send(res, 200, { ok: true, removed });
+    }
+
+    m = /^\/api\/lead-doc\/(\d{10})\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})$/.exec(p);
+    if (method === 'GET' && m) {
+      const user = await authUser(req);
+      requireEmployee(user);
+      if (m[1] !== user.mobile && !user.isManager) throw new HttpError(403, 'managers_only', 'You can only open the documents of your own leads.');
+      return sendLeadDoc(res, m[1], m[2], m[3]);
     }
 
     m = /^\/api\/team\/(attendance|leaves|tours|leads|quotes)$/.exec(p);
@@ -458,6 +539,44 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
         throw new HttpError(400, 'cannot_decide', e.message);
       }
     }
+
+    if (method === 'GET' && p === '/api/admin/doc-lists') {
+      const over = db.dir.docLists && typeof db.dir.docLists === 'object' ? Object.keys(db.dir.docLists) : [];
+      return send(res, 200, { ok: true, rev: db.dir.docRev || 0, states: STATES, phases: PHASES, custom: over, lists: effectiveLists(db.dir) });
+    }
+
+    if (method === 'PUT' && p === '/api/admin/doc-lists') {
+      const body = await readJsonBody(req);
+      const state = body.state === '*' ? '*' : cleanState(body.state);
+      if (!state) throw new HttpError(400, 'bad_state', 'Choose a state.');
+      try {
+        const items = sanitizeDocItems(body.items);
+        await db.mutateDirectory((dir) => {
+          dir.docLists = dir.docLists && typeof dir.docLists === 'object' ? dir.docLists : {};
+          dir.docLists[state] = items;
+          dir.docRev = (dir.docRev || 0) + 1;
+        });
+        return send(res, 200, { ok: true, state, items, rev: db.dir.docRev });
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        throw new HttpError(400, 'bad_list', e.message);
+      }
+    }
+
+    if (method === 'DELETE' && p === '/api/admin/doc-lists') {
+      const state = url.searchParams.get('state') === '*' ? '*' : cleanState(url.searchParams.get('state') || '');
+      if (!state) throw new HttpError(400, 'bad_state', 'Choose a state.');
+      await db.mutateDirectory((dir) => {
+        if (dir.docLists && dir.docLists[state]) {
+          delete dir.docLists[state];
+          dir.docRev = (dir.docRev || 0) + 1;
+        }
+      });
+      return send(res, 200, { ok: true, state, items: effectiveLists(db.dir)[state === '*' ? '*' : state], rev: db.dir.docRev || 0 });
+    }
+
+    m = /^\/api\/admin\/lead-doc\/(\d{10})\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})$/.exec(p);
+    if (method === 'GET' && m) return sendLeadDoc(res, m[1], m[2], m[3]);
 
     m = /^\/api\/admin\/photo\/(\d{10})\/([A-Za-z0-9_-]{1,70})$/.exec(p);
     if (method === 'GET' && m) {

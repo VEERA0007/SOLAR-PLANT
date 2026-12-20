@@ -188,6 +188,7 @@ export function sanitizeRecord(kind, input) {
         name: str(o.name, 120),
         mobile: str(o.mobile, 20),
         address: str(o.address, 300),
+        state: str(o.state, 60),
         source: str(o.source, 40) || 'Walk-in',
         stage: str(o.stage, 40) || 'New',
         notes: str(o.notes, 1000),
