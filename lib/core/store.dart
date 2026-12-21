@@ -751,11 +751,22 @@ class AppState extends ChangeNotifier {
     return emp.nextQuoteNumber(tag: tag);
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _syncTimer?.cancel();
+    _plantTimer?.cancel();
     syncSvc?.dispose();
     super.dispose();
+  }
+
+  /// Work that was still running (a background read of the inverters, say) can finish after the screen is gone.
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
   }
 
   // ----- the inverter shown on screen: the customer's own, or the employee's selection -----
