@@ -34,13 +34,13 @@ export function makeToken({ phone = '+919533334645', aud = PROJECT, iss, exp, ia
   return header + '.' + body + '.' + b64u(sig);
 }
 
-export async function startTestServer({ withBackup = true, config: extra = {}, now } = {}) {
+export async function startTestServer({ withBackup = true, config: extra = {}, now, veeraFetch } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'solar-test-'));
   const config = { ...buildConfig({ SOLAR_DATA_DIR: path.join(root, 'data'), SOLAR_BACKUP_DIR: withBackup ? path.join(root, 'backup') : '', FIREBASE_PROJECT_ID: PROJECT }), ...extra };
   const store = new Store({ dataDir: config.dataDir, backupDir: config.backupDir, snapshotKeep: 3 });
   const db = await new Db(store, config).init();
   const verifier = new FirebaseVerifier({ projectId: PROJECT, fetchCerts: async () => ({ certs: { [KID]: publicPem }, maxAgeSec: 3600 }) });
-  const app = createApp({ config, db, store, verifier, ...(now ? { now } : {}) });
+  const app = createApp({ config, db, store, verifier, ...(now ? { now } : {}), ...(veeraFetch ? { veeraFetch } : {}) });
   const server = http.createServer((req, res) => app.handle(req, res));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;

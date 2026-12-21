@@ -39,6 +39,7 @@ server.listen(config.port, config.host, () => {
   console.log('  Data folder:    ' + config.dataDir);
   console.log('  Backup folder:  ' + (config.backupDir || '(not set - set SOLAR_BACKUP_DIR to a second drive)'));
   console.log('  Firebase project: ' + (config.firebaseProjectId || '(NOT SET - phones cannot sign in until FIREBASE_PROJECT_ID is set)'));
+  console.log('  Veera AI: ' + (config.anthropicApiKey ? 'on (' + config.veeraModel + ')' : 'off - Veera answers from the app only. Put ANTHROPIC_API_KEY in .env to turn it on.'));
   console.log('');
 });
 

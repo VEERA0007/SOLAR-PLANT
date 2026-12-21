@@ -4,6 +4,8 @@ import 'phone_auth.dart';
 import 'photo_io.dart';
 import 'server_client.dart';
 import 'sync_service.dart';
+import 'veera.dart';
+import 'veera_chat.dart';
 import 'fleet.dart';
 import 'service_data.dart';
 import 'appliance_data.dart';
@@ -325,6 +327,12 @@ class AppState extends ChangeNotifier {
         return v is Map ? v.cast<String, dynamic>() : null;
       }
 
+      final vp = (p.getString('veera_pos') ?? '').split(',');
+      if (vp.length == 2) {
+        veeraLeft = vp[0] == 'L';
+        veeraY = (double.tryParse(vp[1]) ?? veeraY).clamp(0.05, 0.95);
+      }
+
       List<dynamic>? list(String k) {
         final s = p.getString(k);
         if (s == null) return null;
@@ -569,6 +577,10 @@ class AppState extends ChangeNotifier {
     _syncTimer?.cancel();
     _plantTimer?.cancel();
     await _purgeSharedPlants(); // the managers' plant logins do not stay on a phone nobody is signed in on
+    _veeraChat?.dispose();
+    _veeraChat = null;
+    veeraAi = false;
+    await VeeraChat.wipeSaved(_p); // the next person on this phone never sees this conversation
     role = null;
     loginMobile = '';
     _serverAccount = null;
@@ -581,6 +593,39 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
     notifyListeners();
+  }
+
+  // ----- Veera, the assistant -----
+  /// The laptop server has an AI key, so Veera may ask it. Without it Veera answers from the app alone.
+  bool veeraAi = false;
+  VeeraChat? _veeraChat;
+
+  /// Where the person left the floating ball: on the left or right edge, and how far down (0 to 1).
+  bool veeraLeft = false;
+  double veeraY = 0.62;
+
+  void moveVeera({required bool left, required double y}) {
+    veeraLeft = left;
+    veeraY = y.clamp(0.05, 0.95);
+    _p?.setString('veera_pos', '${left ? 'L' : 'R'},${veeraY.toStringAsFixed(3)}');
+  }
+
+  /// The signed-in person's own conversation: staff and customers have separate ones.
+  VeeraChat get veera {
+    final r = isEmployee ? VeeraRole.employee : VeeraRole.customer;
+    var c = _veeraChat;
+    if (c == null || c.role != r) {
+      c?.dispose();
+      c = VeeraChat(
+        role: r,
+        prefs: _p,
+        isManager: () => account?.isManager == true,
+        facts: () => veeraFactsOf(this),
+        aiServer: () => live && veeraAi ? server : null,
+      );
+      _veeraChat = c;
+    }
+    return c;
   }
 
   // ----- live mode (Firebase + laptop server) -----
@@ -677,6 +722,7 @@ class AppState extends ChangeNotifier {
         _save('office', office.toJson());
       }
       _readHierarchy(j['hierarchy']);
+      veeraAi = j['veeraAi'] == true;
       loginNotice = '';
       login(acc);
       return null;
@@ -716,6 +762,7 @@ class AppState extends ChangeNotifier {
       final oj = j['office'];
       if (oj is Map) _setOffice(OfficeInfo.fromJson(oj.cast<String, dynamic>()));
       _readHierarchy(j['hierarchy']);
+      veeraAi = j['veeraAi'] == true;
       notifyListeners();
     } on ServerException catch (e) {
       if (e.notAllowed) await forceLogout(e.message);

@@ -55,6 +55,10 @@ export function buildConfig(env = loadEnv()) {
     adminPassword: env.ADMIN_PASSWORD || '',
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminAllowRemote: env.ADMIN_ALLOW_REMOTE === '1',
+    // Veera: the built-in answers need nothing. With a key, the laptop can ask Claude as well.
+    anthropicApiKey: (env.ANTHROPIC_API_KEY || '').trim(),
+    veeraModel: (env.VEERA_MODEL || 'claude-haiku-5-5').trim(),
+    veeraDailyLimit: Math.round(num(env.VEERA_DAILY_LIMIT, 60, 1, 5000)),
     maxBodyBytes: Math.round(num(env.MAX_BODY_MB, 8, 1, 50) * 1024 * 1024),
     defaultOffice: {
       label: (env.OFFICE_LABEL || 'Hyderabad Regional Office').slice(0, 80),

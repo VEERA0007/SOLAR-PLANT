@@ -11,6 +11,7 @@ import { buildDataWorkbook, buildSalaryWorkbook, istMonth, loadAll, salarySheetF
 import { isMonth } from './salary.mjs';
 import { newPlantId, plantForAdmin, plantForPhone, plantKey, sanitizePlant } from './plants.mjs';
 import { DOC_MIME, MAX_DOCS_PER_LEAD, MAX_FILES_PER_ITEM, PHASES, STATES, cleanFileName, cleanState, detectDocument, effectiveLists, sanitizeDocItems } from './docs.mjs';
+import { MAX_MESSAGE_CHARS, askClaude, cleanTurns, systemPromptFor } from './veera.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, '..', 'public');
@@ -47,9 +48,10 @@ function isPrivateAddress(a) {
 
 const FORWARD_HEADERS = ['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'cf-ray', 'x-real-ip', 'tailscale-user-login'];
 
-export function createApp({ config, db, store, verifier, now = () => Date.now() }) {
+export function createApp({ config, db, store, verifier, now = () => Date.now(), veeraFetch = globalThis.fetch }) {
   const adminSessions = new Map();
   const buckets = new Map();
+  const veeraUse = new Map();
 
   // ---------- helpers ----------
   function clientKey(req) {
@@ -313,7 +315,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
     // --- phones ---
     if (method === 'GET' && p === '/api/session') {
       const user = await authUser(req);
-      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version, docRev: db.dir.docRev || 0, ...plantsRevFor(user) });
+      return send(res, 200, { ok: true, user: publicUser(user), office: officeForPhone(), hierarchy: db.dir.hierarchy, serverTime: now(), serverVersion: config.version, docRev: db.dir.docRev || 0, veeraAi: Boolean(config.anthropicApiKey), ...plantsRevFor(user) });
     }
 
     if (method === 'POST' && p === '/api/sync') {
@@ -322,6 +324,30 @@ export function createApp({ config, db, store, verifier, now = () => Date.now() 
       const body = await readJsonBody(req);
       const r = await syncOwn(db, user, body, now());
       return send(res, 200, { ok: true, ...r, office: officeForPhone(), docRev: db.dir.docRev || 0, ...plantsRevFor(user) });
+    }
+
+    if (method === 'POST' && p === '/api/veera') {
+      const user = await authUser(req);
+      if (!config.anthropicApiKey) throw new HttpError(503, 'veera_ai_off', 'Veera answers from the app only for now.');
+      limit('veera:' + user.mobile, 12, 60000);
+      const body = await readJsonBody(req);
+      const message = String(body.message ?? '').trim();
+      if (!message) throw new HttpError(400, 'empty_message', 'Type a question first.');
+      if (message.length > MAX_MESSAGE_CHARS) throw new HttpError(400, 'message_too_long', 'Please keep the question shorter.');
+      // a daily ceiling per person, so a loop or a mistake cannot run up the bill
+      const day = new Date(now() + 5.5 * 3600000).toISOString().slice(0, 10);
+      const used = veeraUse.get(user.mobile);
+      const count = used && used.day === day ? used.n : 0;
+      if (count >= config.veeraDailyLimit) throw new HttpError(429, 'veera_daily_limit', 'Veera has answered a lot today. Please try again tomorrow, or use the app\'s own help.');
+      veeraUse.set(user.mobile, { day, n: count + 1 });
+      let reply;
+      try {
+        reply = await askClaude({ apiKey: config.anthropicApiKey, model: config.veeraModel, system: systemPromptFor(user), turns: cleanTurns(body.history, message), fetchFn: veeraFetch });
+      } catch (e) {
+        veeraUse.set(user.mobile, { day, n: count }); // a failed try does not count
+        throw new HttpError(502, 'veera_ai_failed', 'Veera could not reach the AI just now.');
+      }
+      return send(res, 200, { ok: true, reply, role: user.role === 'customer' ? 'customer' : 'employee', source: 'ai' });
     }
 
     if (method === 'POST' && p === '/api/quote-number') {

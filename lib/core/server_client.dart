@@ -176,5 +176,15 @@ class ServerClient {
     await _json(await _call('POST', '/api/team/decide', body: {'kind': kind, 'owner': owner, 'id': id, 'status': status, 'note': note}));
   }
 
+  /// Veera on the laptop server (real AI). Throws a [ServerException] with code `veera_ai_off` when no key is set there.
+  /// The server decides from the sign-in whether this is the employee or the customer assistant, and says which it was.
+  Future<({String reply, String role})> veera(String message, List<({bool fromUser, String text})> history) async {
+    final j = await _json(await _call('POST', '/api/veera', body: {
+      'message': message,
+      'history': [for (final h in history) {'from': h.fromUser ? 'user' : 'veera', 'text': h.text}],
+    }, timeout: const Duration(seconds: 35)));
+    return (reply: '${j['reply'] ?? ''}', role: '${j['role'] ?? ''}');
+  }
+
   void close() => _http.close();
 }
