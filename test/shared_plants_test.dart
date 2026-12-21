@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:solar_plant/core/accounts.dart';
 import 'package:solar_plant/core/backend_service.dart';
 import 'package:solar_plant/core/fleet.dart';
 import 'package:solar_plant/core/store.dart';
@@ -81,6 +80,7 @@ Future<void> _settle(AppState s) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('a manager signing in gets every shared plant with its login', () async {
     final srv = _Server();
     srv.plants.addAll([
