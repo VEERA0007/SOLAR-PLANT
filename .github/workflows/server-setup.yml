@@ -181,7 +181,7 @@ jobs:
             $out
             if ($out -notmatch 'switched off') { throw 'it did not notice the internet address was off' }
             $written = (Get-Content $log -Raw)
-  if ($written -notmatch 'would run: tailscale funnel --bg 8123') { throw 'it did not plan to switch the address on' }
+            if ($written -notmatch 'would run: tailscale funnel --bg 8123') { throw 'it did not plan to switch the address on' }
 
             # for real this time (the fake tailscale records the call)
             Remove-Item $calls -ErrorAction SilentlyContinue
