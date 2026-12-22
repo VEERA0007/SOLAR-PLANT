@@ -19,6 +19,7 @@ import 'ui/service_page.dart';
 import 'ui/sun_scene.dart';
 import 'ui/theme.dart';
 import 'ui/update_dialog.dart';
+import 'ui/veera_ball.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -148,7 +149,10 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
 
 class Shell extends StatefulWidget {
   final AppState state;
-  const Shell({super.key, required this.state});
+
+  /// Shows Veera's floating ball over the pages.
+  final bool veera;
+  const Shell({super.key, required this.state, this.veera = true});
   @override
   State<Shell> createState() => _ShellState();
 }
@@ -200,8 +204,7 @@ class _ShellState extends State<Shell> {
       builder: (context, _) {
         final vis = state.visibleTabs;
         final idx = vis.indexOf(state.tab).clamp(0, vis.length - 1);
-        return Scaffold(
-          body: SafeArea(
+        final pages = SafeArea(
             child: Center(
               child: ConstrainedBox(
                 // Phones and tablets keep a readable column; desktop windows use the full width.
@@ -222,7 +225,9 @@ class _ShellState extends State<Shell> {
                 ),
               ),
             ),
-          ),
+          );
+        return Scaffold(
+          body: widget.veera ? VeeraOverlay(state: state, child: pages) : pages,
           bottomNavigationBar: AutoHideBar(
             visible: _barShown,
             child: AppNavBar(

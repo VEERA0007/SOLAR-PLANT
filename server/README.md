@@ -48,6 +48,7 @@ For phones elsewhere you need an internet address, see **Reaching the laptop fro
 | Attendance | Who checked in on any day, in office or field, distance, and the live photo |
 | Salary | Monthly sheet per employee: salary, days without pay, tour bills to reimburse, admin bonus or deduction, net to pay. Download as Excel |
 | Lead documents | The list of documents each state needs (change it per state, or one default for all other states), and every lead with the files its employee uploaded (download from here) |
+| Inverter plants | The inverter plants the managers share (add once on any manager's phone, every manager gets it). Passwords are never shown here; you can remove a plant |
 | Hierarchy | The reporting ladder employees see in their profile |
 | Backup and import | Take a snapshot now; make the Excel files now or download them; change the admin e-mail or password; import the old TypeScript app's `local-solar-directory.json` |
 
@@ -61,6 +62,22 @@ Only mobile numbers on the People list can sign in. A number that is not listed 
 
 The admin page refuses requests that arrive through a proxy or tunnel, so using the app over the
 internet does **not** expose it. (Setting `ADMIN_ALLOW_REMOTE=1` turns that off; do not.)
+
+## Veera (the assistant in the app)
+
+Veera is the small orange lightning ball on every page of the app. It has two separate helpers: one for
+staff and one for customers. The server decides which one a person gets from their sign-in, so a customer
+never receives staff answers and the other way round.
+
+- **Built-in answers** need nothing. They work on the phone, even with no network, and cost nothing.
+- **Real AI (optional).** Put `ANTHROPIC_API_KEY=...` in `.env` (key from https://console.anthropic.com, pay per use)
+  and restart. Open questions then go through this laptop to Claude. The key never leaves this laptop.
+  `VEERA_MODEL` picks the model (small and cheap by default) and `VEERA_DAILY_LIMIT` caps the answers one
+  person can get a day (60 by default). If the AI cannot be reached the app falls back to its built-in answer.
+- Questions about a person's own figures (leave balance, today's attendance, leads and documents) are answered
+  on the phone from the phone's own data and are never sent to the AI.
+- The AI is told only the app's help text for that person's kind (staff, manager or customer). It is never given
+  salaries, other people's records or any password.
 
 ## Where the data is
 
