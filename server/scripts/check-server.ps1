@@ -74,7 +74,7 @@ if (-not $Tailscale) { exit 0 }   # no internet address was ever set up, nothing
 
 # runs tailscale with a time limit so a waiting sign-in page can never hang this check
 function Ts([string[]]$a, [int]$seconds, [bool]$change) {
-  if ($DryRun -and $change) { Log ('[dry run] would run: tailscale ' + ($a -join ' ')); return '' }
+  if ($DryRun -and $change) { Log ('[dry run] would run: tailscale ' + ($a -join ' ')) | Write-Host; return '' }
   $o = [System.IO.Path]::GetTempFileName()
   try {
     $p = Start-Process -FilePath $Tailscale -ArgumentList $a -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -RedirectStandardError ($o + '.err')

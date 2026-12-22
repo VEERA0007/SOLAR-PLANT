@@ -180,7 +180,8 @@ jobs:
             $out = (& ./scripts/check-server.ps1 -Port 8123 -Tailscale $ts -LogFile $log -DryRun) -join "`n"
             $out
             if ($out -notmatch 'switched off') { throw 'it did not notice the internet address was off' }
-            if ($out -notmatch 'would run: tailscale funnel --bg 8123') { throw 'it did not plan to switch the address on' }
+            $written = (Get-Content $log -Raw)
+  if ($written -notmatch 'would run: tailscale funnel --bg 8123') { throw 'it did not plan to switch the address on' }
 
             # for real this time (the fake tailscale records the call)
             Remove-Item $calls -ErrorAction SilentlyContinue
