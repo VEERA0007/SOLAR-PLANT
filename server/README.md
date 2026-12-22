@@ -24,6 +24,14 @@ Phone app  --(Firebase SMS code)-->  Firebase
 for you (and asks for the data folder, backup folder and Firebase Project ID). Then double-click
 `Setup-Internet-Address.bat` if staff must reach the laptop outside the office Wi-Fi.
 
+## Updating the server later
+
+Double-click `Update-Solar-Server.bat` (it sits in this folder). It downloads the newest version from GitHub,
+replaces only the program files (`src`, `public`, `scripts` and a few files next to them) and restarts the server.
+Your data folder, your backups and your `.env` settings are never touched. Do this after new app features are
+merged, because the phones then expect the new server. The start-up window prints a line starting with `Veera AI`
+when the server is the new one.
+
 By hand:
 
 1. Install **Node.js LTS** (https://nodejs.org).
