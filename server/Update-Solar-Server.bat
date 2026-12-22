@@ -17,7 +17,7 @@ if not exist "server.mjs" (
   echo This file must be inside the server folder, the one that has server.mjs in it.
   echo Move it there and double-click it again.
   echo.
-  pause
+  if not defined UPDATE_NOPAUSE pause
   exit /b 1
 )
 
@@ -31,7 +31,7 @@ if errorlevel 1 (
   echo.
   echo Could not download the new version. Please check the internet and try again.
   echo.
-  pause
+  if not defined UPDATE_NOPAUSE pause
   exit /b 1
 )
 
@@ -41,7 +41,7 @@ if not defined NEW (
   echo.
   echo The download did not look right, so nothing was changed. Please try again later.
   echo.
-  pause
+  if not defined UPDATE_NOPAUSE pause
   exit /b 1
 )
 
@@ -52,10 +52,11 @@ robocopy "%NEW%\public" "%CD%\public" /MIR /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto copyfail
 robocopy "%NEW%\scripts" "%CD%\scripts" /MIR /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto copyfail
-robocopy "%NEW%" "%CD%" server.mjs package.json README.md .env.example Setup-Solar-Server.bat Setup-Internet-Address.bat /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%NEW%" "%CD%" *.bat server.mjs package.json README.md .env.example /XF Update-Solar-Server.bat /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto copyfail
 echo [OK] The program files are up to date. Your data and settings were not touched.
 
+if defined UPDATE_NORESTART goto afterrestart
 echo Restarting the server...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*server.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
 
@@ -63,6 +64,7 @@ rem The black server window starts it again by itself after 5 seconds. If nothin
 timeout /t 12 /nobreak >nul
 powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*server.mjs*' }) { exit 0 } else { exit 1 }"
 if errorlevel 1 start "Solar Plant server" "%CD%\scripts\start-solar-server.bat"
+:afterrestart
 
 rmdir /s /q "%WORK%" >nul 2>nul
 
@@ -73,12 +75,15 @@ echo ================================================
 echo  Look at the black server window: it now has a line that starts with "Veera AI".
 echo  The phones need no change on this laptop. Install the newest app on the phones.
 echo.
-pause
+echo  Only the first time: double-click Setup-Auto-Repair.bat once. After that the laptop looks
+echo  after the server and its internet address by itself.
+echo.
+if not defined UPDATE_NOPAUSE pause
 exit /b 0
 
 :copyfail
 echo.
 echo Some files could not be replaced. Close the black server window, then double-click this file again.
 echo.
-pause
+if not defined UPDATE_NOPAUSE pause
 exit /b 1
