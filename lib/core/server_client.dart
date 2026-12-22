@@ -3,12 +3,18 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
+/// What staff read when the company server cannot be reached. Plain words, no technical text.
+const String kServerAway = 'The company server is not answering right now. Please try again in a few minutes. Your work is safe on this phone and will go across by itself.';
+
 /// What went wrong when talking to the laptop server. [status] 0 means the server could not be reached.
 class ServerException implements Exception {
   final int status;
   final String code;
   final String message;
-  const ServerException(this.status, this.code, this.message);
+
+  /// The technical reason (for example "HandshakeException"), kept for the office. Never shown to staff.
+  final String detail;
+  const ServerException(this.status, this.code, this.message, [this.detail = '']);
   bool get offline => status == 0;
   /// The server knows who you are but you may not use the app (not registered, switched off).
   bool get notAllowed => status == 403 && (code == 'not_registered' || code == 'deactivated');
@@ -47,14 +53,14 @@ class ServerClient {
       final streamed = await _http.send(req).timeout(timeout);
       return await http.Response.fromStream(streamed).timeout(timeout);
     } on TimeoutException {
-      throw const ServerException(0, 'timeout', 'The server did not answer. Check that the laptop is on and you are on the same network or internet.');
+      throw const ServerException(0, 'timeout', kServerAway);
     } on FormatException {
       throw const ServerException(0, 'bad_address', 'The server address is not valid.');
     } catch (e) {
-      // the reason (for example "Failed host lookup" or a certificate problem) helps the office find the cause from a screenshot
+      // Staff see one plain sentence. The technical reason is only kept for the office (see ServerException.detail).
       var why = e.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
       if (why.length > 110) why = '${why.substring(0, 110)}...';
-      throw ServerException(0, 'offline', 'Cannot reach the server. Check your internet connection and that the laptop server is running. ($why)');
+      throw ServerException(0, 'offline', kServerAway, why);
     }
   }
 

@@ -32,6 +32,23 @@ Your data folder, your backups and your `.env` settings are never touched. Do th
 merged, because the phones then expect the new server. The start-up window prints a line starting with `Veera AI`
 when the server is the new one.
 
+## Keeping the server alive by itself (auto-repair)
+
+Double-click `Setup-Auto-Repair.bat` **once** (it asks for administrator permission). It does three things:
+
+1. Stops the laptop going to sleep on power and keeps it running when the lid is closed.
+2. Creates a Windows task, "Solar Plant server check", that runs at sign-in and then every 5 minutes.
+3. Each run checks the server on this laptop and the public internet address (Tailscale Funnel). If the server
+   is stuck or stopped it starts it again. If the Funnel is switched off it switches it on again, and if needed it
+   restarts the Tailscale service. When all is well it does nothing and writes nothing.
+
+What it did is written in `repair-log.txt` (this folder). The only thing it cannot fix by itself is Tailscale being
+signed out: then it writes that in the log, and you double-click `Setup-Internet-Address.bat` once.
+Use steady Wi-Fi or broadband for the laptop, not a phone hotspot, and keep the laptop switched on and online.
+
+Phones that cannot reach the server show one plain message ("The company server is not answering right now...")
+and keep their work safe on the phone. The technical reason is kept for the office and is never shown to staff.
+
 By hand:
 
 1. Install **Node.js LTS** (https://nodejs.org).

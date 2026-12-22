@@ -27,3 +27,6 @@ quote_render/
 server/data/
 server/.env
 server/node_modules/
+
+server/repair-log.txt
+server/setup-test-data/

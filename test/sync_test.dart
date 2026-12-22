@@ -315,7 +315,8 @@ void main() {
       final fake = FakeServer()..offline = true;
       final svc = SyncService(emp: e, server: fake.server(), readPhoto: (_) async => null);
       expect(await svc.run(), isFalse);
-      expect(svc.error, contains('Cannot reach the server'));
+      expect(svc.error, contains('not answering right now'));
+      expect(svc.error, isNot(contains('Exception')));
       expect(e.pendingCount, 1);
     });
 
@@ -467,7 +468,7 @@ void main() {
       final fake = FakeServer()..offline = true;
       final s = build(auth, fake);
       addTearDown(s.dispose);
-      expect(await s.liveConfirm('012027', UserRole.employee), contains('Cannot reach the server'));
+      expect(await s.liveConfirm('012027', UserRole.employee), contains('not answering right now'));
       expect(auth.signedIn, isFalse);
     });
 
