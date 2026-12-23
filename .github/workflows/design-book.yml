@@ -28,6 +28,8 @@ jobs:
       - name: Scaffold
         run: tools/scaffold.sh web
       - run: flutter pub get
+      - name: Fonts for the pictures
+        run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core || true
       - name: Draw
         env:
           TZ: Asia/Kolkata

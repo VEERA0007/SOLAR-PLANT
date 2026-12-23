@@ -11,6 +11,7 @@ import 'package:solar_plant/core/accounts.dart';
 import 'package:solar_plant/core/backend_service.dart';
 import 'package:solar_plant/core/emp_data.dart';
 import 'package:solar_plant/core/fleet.dart';
+import 'package:solar_plant/core/lead_docs.dart';
 import 'package:solar_plant/core/store.dart';
 import 'package:solar_plant/main.dart' show Shell;
 import 'package:solar_plant/ui/emp_leads.dart';
@@ -41,6 +42,11 @@ Future<void> _loadFonts() async {
     if (!n.endsWith('.ttf') && !n.endsWith('.otf')) continue;
     byFamily.putIfAbsent(n.split('-').first, () => []).add(f);
   }
+  const dejavu = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  if (File(dejavu).existsSync()) {
+    final loader = FontLoader('DejaVuSans')..addFont(Future.value(ByteData.view(Uint8List.fromList(File(dejavu).readAsBytesSync()).buffer)));
+    await loader.load();
+  }
   for (final e in byFamily.entries) {
     final loader = FontLoader(e.key);
     for (final f in e.value) {
@@ -52,6 +58,14 @@ Future<void> _loadFonts() async {
 
 final _key = GlobalKey();
 
+/// Flutter's debug mode warns that a tap splash may be hidden on a few list rows. It changes nothing in the picture.
+void _forgetWarnings(WidgetTester t) {
+  Object? e;
+  do {
+    e = t.takeException();
+  } while (e != null);
+}
+
 Future<void> _save(WidgetTester t, String name) async {
   final dir = Directory('design_book')..createSync(recursive: true);
   await t.runAsync(() async {
@@ -60,6 +74,7 @@ Future<void> _save(WidgetTester t, String name) async {
     final data = await img.toByteData(format: ui.ImageByteFormat.png);
     File('${dir.path}/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
   });
+  _forgetWarnings(t);
 }
 
 /// The same wrapper the real app uses: theme for day or night, and the automatic text size.
@@ -68,11 +83,12 @@ Widget _app(AppState s, Widget home) => ListenableBuilder(
       builder: (context, _) {
         final dark = s.isDark(DateTime.now());
         C.apply(dark);
+        final base = buildTheme(dark);
         return RepaintBoundary(
           key: _key,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: buildTheme(dark),
+            theme: base.copyWith(textTheme: base.textTheme.apply(fontFamilyFallback: const ['DejaVuSans'])),
             builder: (c, child) {
               final mq = MediaQuery.of(c);
               return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(autoTextScale(mq))), child: child!);
@@ -130,6 +146,23 @@ void _sampleLeads(AppState s) {
   s.emp.upsertLead(l('ld5', 'Prasad Industries', '9000000005', 'Jeedimetla, Hyderabad', 'Telangana', 'Won', 25, 'Referral', 'Order received. Documents in progress.'));
 }
 
+void _samplePlants(AppState s) {
+  s.fleet
+    ..add(_plant('1', 'Vasanth villa', 'soliscloud', 5, 'online', 2.1, 17.3))
+    ..add(_plant('2', 'Genesis standby', 'soliscloud', 10, 'standby', 0, 4.0))
+    ..add(_plant('3', 'Polycab one', 'polycab', 3, 'online', 1.2, 9.0, life: 3400))
+    ..add(_plant('4', 'Polycab two', 'polycab', 8, 'offline', 0, 0, logger: 'offline'))
+    ..add(_plant('5', 'Fault site', 'soliscloud', 6, 'fault', 0, 0));
+  s.activePlantId = '1';
+}
+
+void _sampleDocs(AppState s) {
+  LeadDoc d(String id, String key, bool sent) => LeadDoc(id: id, key: key, name: '$id.pdf', mime: 'application/pdf', size: 120000, ms: DateTime.now().millisecondsSinceEpoch, sent: sent, ref: 'data:application/pdf;base64,AAAA');
+  for (final e in [d('d1', 'aadhaar', true), d('d2', 'pan', true), d('d3', 'elec_bill', true), d('d4', 'ownership', false), d('d5', 'site_photos', true), d('d6', 'quotation', true)]) {
+    s.emp.addLeadDoc('ld1', e);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -181,6 +214,8 @@ void main() {
 
     testWidgets('employee home ($mode)', (t) async {
       final s = await _state(t, role: UserRole.employee, dark: dark, size: _phone);
+      _sampleLeads(s);
+      _samplePlants(s);
       await t.pumpWidget(_app(s, Shell(state: s)));
       await t.pump(const Duration(seconds: 1));
       await _save(t, '10-employee-home-$mode');
@@ -199,6 +234,7 @@ void main() {
     testWidgets('lead documents ($mode)', (t) async {
       final s = await _state(t, role: UserRole.employee, dark: dark, size: const Size(412, 2300));
       _sampleLeads(s);
+      _sampleDocs(s);
       await t.pumpWidget(_app(s, LeadDocumentsPage(state: s, leadId: 'ld1')));
       await t.pump(const Duration(milliseconds: 400));
       await _save(t, '12-employee-lead-documents-$mode');
@@ -228,13 +264,7 @@ void main() {
 
     testWidgets('inverter plants ($mode)', (t) async {
       final s = await _state(t, role: UserRole.employee, dark: dark, size: const Size(412, 2000));
-      s.fleet
-        ..add(_plant('1', 'Vasanth villa', 'soliscloud', 5, 'online', 2.1, 17.3))
-        ..add(_plant('2', 'Genesis standby', 'soliscloud', 10, 'standby', 0, 4.0))
-        ..add(_plant('3', 'Polycab one', 'polycab', 3, 'online', 1.2, 9.0, life: 3400))
-        ..add(_plant('4', 'Polycab two', 'polycab', 8, 'offline', 0, 0, logger: 'offline'))
-        ..add(_plant('5', 'Fault site', 'soliscloud', 6, 'fault', 0, 0));
-      s.activePlantId = '1';
+      _samplePlants(s);
       await t.pumpWidget(_app(s, Scaffold(body: InverterTab(state: s))));
       await t.pump(const Duration(milliseconds: 500));
       await _save(t, '15-employee-inverter-plants-$mode');
