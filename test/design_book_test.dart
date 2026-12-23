@@ -48,6 +48,10 @@ Future<void> _loadFonts() async {
   if (File(dejavu).existsSync()) {
     final loader = FontLoader('DejaVuSans')..addFont(Future.value(ByteData.view(Uint8List.fromList(File(dejavu).readAsBytesSync()).buffer)));
     await loader.load();
+    // Some home-screen labels list 'monospace' as their fallback font; give that name the same
+    // extra font here so characters such as the small 2 in CO2 are drawn (pictures only).
+    final mono = FontLoader('monospace')..addFont(Future.value(ByteData.view(Uint8List.fromList(File(dejavu).readAsBytesSync()).buffer)));
+    await mono.load();
   }
   for (final e in byFamily.entries) {
     final loader = FontLoader(e.key);
