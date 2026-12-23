@@ -1,0 +1,404 @@
+import 'dart:math' as math;
+import 'calc.dart';
+
+/// One line of the bill of materials.
+class QuoteBomItem {
+  final int slNo;
+  final String component, specification, make, qty;
+  const QuoteBomItem(this.slNo, this.component, this.specification, this.make, this.qty);
+}
+
+class MonthPoint {
+  final String label;
+  final double solarKwh, usageKwh;
+  const MonthPoint(this.label, this.solarKwh, this.usageKwh);
+}
+
+class YearPoint {
+  final int year;
+  final double solarKwh, usageKwh, cumulativeSavings;
+  const YearPoint(this.year, this.solarKwh, this.usageKwh, this.cumulativeSavings);
+}
+
+class PayStage {
+  final String stage, description;
+  final int pct;
+  final double amount;
+  const PayStage(this.stage, this.description, this.pct, this.amount);
+}
+
+/// Everything that goes into a quotation. Quick Estimator, Give a Quotation and the Estimator tab all
+/// fill this same object, so the PDF and the Word file come out identical from every entry point.
+class QuotationInput {
+  String quoteNumber, dateLabel;
+  String plantTitle, customerName, customerMobile, sitePlace, usc;
+  String consumerCategory; // Residential | Commercial | Industrial
+  String moduleStandard; // DCR | Non-DCR
+  String systemType; // On-Grid | Hybrid | Off-Grid
+  String phaseType; // 1-Phase | 3-Phase
+  int panelWp;
+  int panelCount;
+  double ratePerKw; // rupees per kW as quoted: the GST is inside this price (when the switch is on), never added on top
+  double gstPercent;
+  bool gstOn; // the GST switch: on shows the GST that is inside the price; off quotes the price without a GST line
+  bool subsidy;
+  double monthlyUnits; // average monthly use of the customer
+  double tariff; // rupees per unit
+  double yieldPerKwDay; // kWh per kWp per day
+  double degradationPct, escalationPct, omPct;
+  List<double>? monthlyYield; // optional kWh/kWp/day for Jan..Dec
+  List<double>? monthlyUsage; // optional units for Jan..Dec
+  String preparedBy, preparedByRole, preparedByMobile;
+
+  QuotationInput({
+    this.quoteNumber = '',
+    this.dateLabel = '',
+    this.plantTitle = '',
+    this.customerName = '',
+    this.customerMobile = '',
+    this.sitePlace = '',
+    this.usc = '',
+    this.consumerCategory = 'Residential',
+    this.moduleStandard = 'DCR',
+    this.systemType = 'On-Grid',
+    this.phaseType = '1-Phase',
+    this.panelWp = 540,
+    this.panelCount = 6,
+    this.ratePerKw = 55000,
+    this.gstPercent = 8.9,
+    this.gstOn = true,
+    this.subsidy = true,
+    this.monthlyUnits = 400,
+    this.tariff = 7.5,
+    this.yieldPerKwDay = 4.0,
+    this.degradationPct = 0.5,
+    this.escalationPct = 3,
+    this.omPct = 0,
+    this.monthlyYield,
+    this.monthlyUsage,
+    this.preparedBy = '',
+    this.preparedByRole = '',
+    this.preparedByMobile = '',
+  });
+
+  double get capacityKwp => panelCount * panelWp / 1000.0;
+
+  Map<String, dynamic> toJson() => {
+        'quoteNumber': quoteNumber, 'dateLabel': dateLabel, 'plantTitle': plantTitle, 'customerName': customerName,
+        'customerMobile': customerMobile, 'sitePlace': sitePlace, 'usc': usc, 'consumerCategory': consumerCategory,
+        'moduleStandard': moduleStandard, 'systemType': systemType, 'phaseType': phaseType, 'panelWp': panelWp,
+        'panelCount': panelCount, 'ratePerKw': ratePerKw, 'rateInclGst': true, 'gstPercent': gstPercent, 'gstOn': gstOn, 'subsidy': subsidy,
+        'monthlyUnits': monthlyUnits, 'tariff': tariff, 'yieldPerKwDay': yieldPerKwDay, 'degradationPct': degradationPct,
+        'escalationPct': escalationPct, 'omPct': omPct, 'monthlyYield': monthlyYield, 'monthlyUsage': monthlyUsage,
+        'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile,
+      };
+
+  factory QuotationInput.fromJson(Map<String, dynamic> j) {
+    final d = QuotationInput();
+    String t(String k, String def) => (j[k] as String?) ?? def;
+    double n(String k, double def) => (j[k] is num) ? (j[k] as num).toDouble() : def;
+    List<double>? l(String k) {
+      final v = j[k];
+      if (v is List && v.length == 12) return [for (final e in v) (e as num).toDouble()];
+      return null;
+    }
+
+    return QuotationInput(
+      quoteNumber: t('quoteNumber', ''),
+      dateLabel: t('dateLabel', ''),
+      plantTitle: t('plantTitle', ''),
+      customerName: t('customerName', ''),
+      customerMobile: t('customerMobile', ''),
+      sitePlace: t('sitePlace', ''),
+      usc: t('usc', ''),
+      consumerCategory: t('consumerCategory', d.consumerCategory),
+      moduleStandard: t('moduleStandard', d.moduleStandard),
+      systemType: t('systemType', d.systemType),
+      phaseType: t('phaseType', d.phaseType),
+      panelWp: (j['panelWp'] is num) ? (j['panelWp'] as num).toInt() : d.panelWp,
+      panelCount: (j['panelCount'] is num) ? (j['panelCount'] as num).toInt() : d.panelCount,
+      // records saved before the GST was put inside the rate hold the rate without GST: raise it so the saved total stays the same
+      ratePerKw: (j['rateInclGst'] == true || !(((j['gstOn'] as bool?) ?? true)))
+          ? n('ratePerKw', d.ratePerKw)
+          : n('ratePerKw', d.ratePerKw) * (1 + n('gstPercent', d.gstPercent) / 100),
+      gstPercent: n('gstPercent', d.gstPercent),
+      gstOn: (j['gstOn'] as bool?) ?? true,
+      subsidy: (j['subsidy'] as bool?) ?? true,
+      monthlyUnits: n('monthlyUnits', d.monthlyUnits),
+      tariff: n('tariff', d.tariff),
+      yieldPerKwDay: n('yieldPerKwDay', d.yieldPerKwDay),
+      degradationPct: n('degradationPct', d.degradationPct),
+      escalationPct: n('escalationPct', d.escalationPct),
+      omPct: n('omPct', d.omPct),
+      monthlyYield: l('monthlyYield'),
+      monthlyUsage: l('monthlyUsage'),
+      preparedBy: t('preparedBy', ''),
+      preparedByRole: t('preparedByRole', ''),
+      preparedByMobile: t('preparedByMobile', ''),
+    );
+  }
+
+  QuotationInput copy() => QuotationInput.fromJson(toJson());
+}
+
+const List<String> kMonthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const List<int> _kDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// Typical Indian seasonal shape when no location data is available.
+const List<double> _kSolarShape = [0.92, 1.00, 1.12, 1.16, 1.15, 0.94, 0.84, 0.86, 0.96, 1.02, 0.99, 0.94];
+const List<double> _kUsageShape = [0.86, 0.90, 1.04, 1.16, 1.24, 1.14, 0.96, 0.94, 0.98, 0.96, 0.92, 0.90];
+
+String kwText(double kw) => kw == kw.roundToDouble() ? kw.toStringAsFixed(0) : trimNum(kw);
+
+String trimNum(double v) {
+  final t = v.toStringAsFixed(2);
+  return t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+}
+
+String defaultPlantTitle(double kwp, String standard, String systemType) =>
+    '${kwText(kwp)} kW $standard $systemType Rooftop Solar Plant';
+
+/// The plant title when nobody typed one: "<customer> Solar Power Plant". A long name is shortened to its last
+/// word (the family name), the size is already printed on the cover as the project size.
+String autoPlantTitle(String customerName, double kwp, String standard, String systemType) {
+  final words = customerName.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return defaultPlantTitle(kwp, standard, systemType);
+  final who = words.length >= 3 ? words.last : words.join(' ');
+  return '$who Solar Power Plant';
+}
+
+/// Days a quotation stays valid.
+const int kQuoteValidityDays = 21;
+
+/// Roof area one kWp of modules covers on a flat roof with the usual 6x8 south-north elevated layout (sq.ft).
+const double kRoofSqFtPerKwp = 46.9;
+
+/// "07 Dec 2026" back into a date; null when it is not in that form.
+DateTime? parseDateLabel(String s) {
+  final m = RegExp(r'^(\d{1,2})[ \-/]([A-Za-z]{3})[A-Za-z]*[ \-/](\d{4})$').firstMatch(s.trim());
+  if (m == null) return null;
+  final mi = kMonthShort.indexWhere((x) => x.toLowerCase() == m.group(2)!.toLowerCase());
+  if (mi < 0) return null;
+  return DateTime(int.parse(m.group(3)!), mi + 1, int.parse(m.group(1)!));
+}
+
+String dayMonthYear(DateTime d) => '${d.day.toString().padLeft(2, '0')} ${kMonthShort[d.month - 1]} ${d.year}';
+String dashDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+
+/// Typical rate per kW used as the starting value in forms. It is the whole price per kW: the GST is inside it.
+double defaultRatePerKw(double kwp, String standard, String systemType) {
+  var base = standard.toUpperCase() == 'DCR' ? 67500.0 : 55500.0;
+  if (kwp >= 10) {
+    base -= 7600;
+  } else if (kwp >= 5) {
+    base -= 4400;
+  }
+  if (systemType == 'Hybrid') base += 26100;
+  if (systemType == 'Off-Grid') base += 30500;
+  return base;
+}
+
+/// The finished numbers behind a quotation. Money and generation come from the same
+/// [calculate] engine the Estimator tab uses, so the figures match what is on screen.
+class Quotation {
+  final QuotationInput i;
+  final EstimateResult est;
+  final double capacityKwp;
+  final double basicCost, gstAmount, grossCost, subsidy, netPayable;
+  final double dailyGen, monthlyGen, annualGen, annualSavings;
+  final double? payback;
+  final List<QuoteBomItem> bom;
+  final List<MonthPoint> monthly;
+  final List<YearPoint> yearly;
+  final List<PayStage> stages;
+
+  const Quotation._({
+    required this.i,
+    required this.est,
+    required this.capacityKwp,
+    required this.basicCost,
+    required this.gstAmount,
+    required this.grossCost,
+    required this.subsidy,
+    required this.netPayable,
+    required this.dailyGen,
+    required this.monthlyGen,
+    required this.annualGen,
+    required this.annualSavings,
+    required this.payback,
+    required this.bom,
+    required this.monthly,
+    required this.yearly,
+    required this.stages,
+  });
+
+  factory Quotation.build(QuotationInput i) {
+    final gst = i.gstOn ? i.gstPercent / 100 : 0.0; // GST switched off: no GST line, the price is the price
+    final e = EstimateInput(
+      mode: 'units',
+      monthlyUnits: i.monthlyUnits,
+      tariff: i.tariff,
+      coverage: 100,
+      yieldPerKwDay: i.yieldPerKwDay,
+      panelWp: i.panelWp.toDouble(),
+      costPerKw: i.ratePerKw, // the whole price per kW, the GST already inside
+      category: i.consumerCategory.toLowerCase() == 'residential' ? 'residential' : 'commercial',
+      subsidy: i.subsidy && i.moduleStandard.toUpperCase() == 'DCR',
+      degradation: i.degradationPct,
+      escalation: i.escalationPct,
+      years: 25,
+      omPct: i.omPct,
+      panelsOverride: math.max(1, i.panelCount),
+    );
+    final r = calculate(e);
+    final kw = r.kw;
+    // The per-kW price is fixed: size x rate is the total, whatever the switch says. With GST on, the GST is the part
+    // of that total that is tax (total - total / (1 + GST)), and the basic price is what is left.
+    final gross = (kw * i.ratePerKw).roundToDouble();
+    final basic = (gst > 0 ? gross / (1 + gst) : gross).roundToDouble();
+    final gstAmt = gross - basic;
+    final sub = r.subsidy.roundToDouble();
+    final net = math.max(0.0, gross - sub);
+
+    // month by month
+    final annualGen = r.gen1;
+    final yield12 = i.monthlyYield;
+    final solarW = [
+      for (var m = 0; m < 12; m++) yield12 != null ? math.max(0.01, yield12[m]) * _kDays[m] : _kSolarShape[m] * _kDays[m]
+    ];
+    final solarSum = solarW.fold(0.0, (a, b) => a + b);
+    final annualUse = i.monthlyUnits * 12;
+    final use12 = i.monthlyUsage;
+    final usageW = [for (var m = 0; m < 12; m++) use12 != null ? math.max(0.0, use12[m]) : _kUsageShape[m]];
+    final usageSum = usageW.fold(0.0, (a, b) => a + b);
+    final monthly = [
+      for (var m = 0; m < 12; m++)
+        MonthPoint(
+          kMonthShort[m],
+          (annualGen * solarW[m] / solarSum).roundToDouble(),
+          (use12 != null ? usageW[m] : annualUse * usageW[m] / usageSum).roundToDouble(),
+        )
+    ];
+    final yearly = [
+      for (final y in r.series) YearPoint(y.year, y.generation.roundToDouble(), annualUse.roundToDouble(), y.cumulative.roundToDouble())
+    ];
+
+    final stages = <PayStage>[
+      PayStage('Milestone 1', 'Along with order confirmation', 10, gross * .10),
+      PayStage('Milestone 2', 'Prior to material dispatch to site', 85, gross * .85),
+      PayStage('Milestone 3', 'After installation and commissioning', 5, gross * .05),
+    ];
+
+    return Quotation._(
+      i: i,
+      est: r,
+      capacityKwp: kw,
+      basicCost: basic,
+      gstAmount: gstAmt,
+      grossCost: gross,
+      subsidy: sub,
+      netPayable: net,
+      dailyGen: annualGen / 365,
+      monthlyGen: annualGen / 12,
+      annualGen: annualGen,
+      annualSavings: r.year1Saving,
+      payback: r.paybackYears ?? (net > 0 && r.year1Saving > 0 ? net / r.year1Saving : null),
+      bom: buildQuoteBom(),
+      monthly: monthly,
+      yearly: yearly,
+      stages: stages,
+    );
+  }
+
+  String get title => i.plantTitle.isNotEmpty ? i.plantTitle : autoPlantTitle(i.customerName, capacityKwp, i.moduleStandard, i.systemType);
+
+  /// The date printed on the cover; today when the date text cannot be read.
+  DateTime get issueDate => parseDateLabel(i.dateLabel) ?? DateTime.now();
+  DateTime get validUntil => issueDate.add(const Duration(days: kQuoteValidityDays));
+
+  double get monthlySavings => annualSavings / 12;
+
+  /// Roof footprint, rounded to the nearest 5 sq.ft.
+  int get roofSqFt => ((capacityKwp * kRoofSqFtPerKwp) / 5).round() * 5;
+
+  /// Inverter AC rating: the plant size to the nearest whole kW (at least 1).
+  int get inverterKw => math.max(1, (capacityKwp + 0.3).floor());
+
+  String get fileBase {
+    final c = i.customerName.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+    final n = i.quoteNumber.isEmpty ? 'Quotation' : i.quoteNumber;
+    return '${n}_${c.isEmpty ? 'GenSolar' : c}_${kwText(capacityKwp)}kW';
+  }
+}
+
+/// The 14-item balance-of-system list. The modules, the inverter and the structure have their own annexures,
+/// so they are not repeated here.
+List<QuoteBomItem> buildQuoteBom() => const [
+      QuoteBomItem(1, 'ACDB', 'AC Distribution Box with SPD and MCB', 'Reputed', '1 No'),
+      QuoteBomItem(2, 'DCDB', 'DC Distribution Box with fuse and SPD', 'Reputed', '1 No'),
+      QuoteBomItem(3, 'AC Cable', 'Armoured / flexible copper cable', 'Polycab', 'As required (m)'),
+      QuoteBomItem(4, 'DC Cable', '4 sq.mm UV-resistant solar cable', 'Polycab', 'As required (m)'),
+      QuoteBomItem(5, 'Lightning Cable', 'Copper / GI down conductor', 'Polycab', 'As required (m)'),
+      QuoteBomItem(6, 'MC4 Connectors', '4 sq.mm IP67 waterproof pairs', 'Multiple', 'As required (nos)'),
+      QuoteBomItem(7, 'Insulation Tape', 'Electrical insulation tape, FR grade', 'Multiple', 'As required (sets)'),
+      QuoteBomItem(8, 'Cable Ties', '300 mm UV-resistant cable ties', 'Multiple', 'As required (pkt)'),
+      QuoteBomItem(9, 'PVC Pipes', '25 mm heavy gauge conduit pipe', 'Multiple', 'As required (m)'),
+      QuoteBomItem(10, 'PVC Bends & T Bends', '25 mm bends and T-joints', 'Reputed', 'As required (nos)'),
+      QuoteBomItem(11, 'Earthing System', 'Copper-bonded earthing with pit cover (AC, DC, LA)', 'Reputed', '3 pits'),
+      QuoteBomItem(12, 'Lightning Arrestor', 'ESE / conventional multi-spike lightning arrestor', 'Multiple', '1 No'),
+      QuoteBomItem(13, 'Lugs (AC / DC)', 'Aluminium / copper ring-type lugs', 'Multiple', 'As required (nos)'),
+      QuoteBomItem(14, 'Hardware', 'SS 304 nuts and bolts with washers', 'Multiple', 'As required (nos)'),
+    ];
+
+/// Quotation inputs from an Estimator result (the numbers stay identical to what is on screen).
+QuotationInput quotationFromEstimate({
+  required EstimateInput e,
+  required EstimateResult r,
+  String quoteNumber = '',
+  String customerName = '',
+  String customerMobile = '',
+  String sitePlace = '',
+  String usc = '',
+  String plantTitle = '',
+  String? consumerCategory, // Residential | Commercial | Industrial; from the estimate when not given
+  double gstPercent = 8.9,
+  bool gstOn = true,
+  List<double>? monthlyYield,
+  String preparedBy = '',
+  String preparedByRole = '',
+  String preparedByMobile = '',
+}) {
+  final now = DateTime.now();
+  final std = e.dcr ? 'DCR' : 'Non-DCR';
+  final sys = const ['On-Grid', 'Hybrid', 'Off-Grid'][e.sys.clamp(0, 2)];
+  final cat = consumerCategory ?? (e.category == 'residential' ? 'Residential' : 'Commercial');
+  final phase = r.kw > 5 ? '3-Phase' : '1-Phase';
+  return QuotationInput(
+    quoteNumber: quoteNumber,
+    dateLabel: dayMonthYear(now),
+    plantTitle: plantTitle,
+    customerName: customerName,
+    customerMobile: customerMobile,
+    sitePlace: sitePlace,
+    usc: usc,
+    consumerCategory: cat,
+    moduleStandard: std,
+    systemType: sys,
+    phaseType: phase,
+    panelWp: r.panelWp.round(),
+    panelCount: r.panels,
+    ratePerKw: e.costPerKw,
+    gstPercent: gstPercent,
+    gstOn: gstOn,
+    subsidy: e.subsidy,
+    monthlyUnits: r.monthlyUnits,
+    tariff: e.tariff,
+    yieldPerKwDay: e.yieldPerKwDay,
+    degradationPct: e.degradation,
+    escalationPct: e.escalation,
+    omPct: e.omPct,
+    monthlyYield: monthlyYield,
+    preparedBy: preparedBy,
+    preparedByRole: preparedByRole,
+    preparedByMobile: preparedByMobile,
+  );
+}

@@ -1,0 +1,249 @@
+name: server-setup-windows
+
+# Tries the laptop setup files on a real Windows machine. System changes (installs, firewall,
+# sleep) are only printed (SETUP_DRYRUN=1); the settings file, the helper scripts and the
+# server itself are run for real.
+on:
+  push:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-setup.yml'
+  workflow_dispatch:
+
+jobs:
+  setup-files:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Setup-Solar-Server.bat in test mode
+        shell: cmd
+        working-directory: server
+        run: |
+          set SETUP_DRYRUN=1
+          call Setup-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+          call Setup-Internet-Address.bat
+          if errorlevel 1 exit /b 1
+
+      - name: The settings file and data folder were made
+        shell: pwsh
+        working-directory: server
+        run: |
+          Get-Content .env | Select-String -Pattern '^(SOLAR_DATA_DIR|FIREBASE_PROJECT_ID|PORT)='
+          if (-not (Select-String -Path .env -Pattern '^SOLAR_DATA_DIR=.*setup-test-data\s*$' -Quiet)) { throw 'SOLAR_DATA_DIR was not written to .env' }
+          if (-not (Test-Path setup-test-data)) { throw 'the data folder was not created' }
+
+      - name: Answers with quotes, spaces and a last backslash
+        shell: cmd
+        working-directory: server
+        run: |
+          del .env
+          set SETUP_DRYRUN=1
+          set TEST_DATA="%CD%\data two\"
+          set "TEST_BACKUP=%CD%\backup one\"
+          set TEST_FBID=my-proj-123
+          call Setup-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+          type .env
+
+      - name: Those answers reached the settings file
+        shell: pwsh
+        working-directory: server
+        run: |
+          $e = Get-Content .env
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_DATA_DIR=.*\\data two$' })) { throw 'data folder line wrong' }
+          if (-not ($e | Where-Object { $_ -match '^SOLAR_BACKUP_DIR=.*\\backup one$' })) { throw 'backup folder line wrong' }
+          if ($e -notcontains 'FIREBASE_PROJECT_ID=my-proj-123') { throw 'project id line wrong' }
+          if ($e -notcontains 'PORT=8000') { throw 'port line wrong' }
+          if (-not (Test-Path 'data two')) { throw 'data folder not made' }
+          if (-not (Test-Path 'backup one')) { throw 'backup folder not made' }
+
+      - name: The helper scripts
+        shell: pwsh
+        working-directory: server
+        run: |
+          # set-env: replaces an existing line, adds a missing one, keeps the others
+          $t = Join-Path $env:RUNNER_TEMP 'x.env'
+          Set-Content $t @('# note', 'A=1', 'B=2')
+          ./scripts/set-env.ps1 -Key A -Value 'D:\Some Folder\Data' -Path $t
+          ./scripts/set-env.ps1 -Key C -Value 'x' -Path $t
+          $got = Get-Content $t
+          $got
+          if ($got -notcontains 'A=D:\Some Folder\Data') { throw 'A not replaced' }
+          if ($got -notcontains 'B=2') { throw 'B lost' }
+          if ($got -notcontains 'C=x') { throw 'C not added' }
+          if ($got -notcontains '# note') { throw 'comment lost' }
+          # startup shortcut
+          $dir = Join-Path $env:RUNNER_TEMP 'startup'
+          ./scripts/make-shortcut.ps1 -Target (Resolve-Path ./scripts/start-solar-server.bat).Path -Folder $dir
+          if (-not (Test-Path (Join-Path $dir 'Solar Plant server.lnk'))) { throw 'shortcut missing' }
+          # the laptop address (a build machine may have none, so only print it)
+          Write-Output ('LAN address: [' + (./scripts/lan-address.ps1) + ']')
+
+      - name: The server starts from that settings file and answers
+        shell: pwsh
+        working-directory: server
+        run: |
+          $p = Start-Process node -ArgumentList 'server.mjs' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 20 -and -not $ok; $i++) {
+              Start-Sleep -Seconds 1
+              try { $r = Invoke-RestMethod http://localhost:8000/api/health; $ok = [bool]$r.ok } catch { }
+            }
+            Get-Content out.txt
+            if (-not $ok) { Get-Content err.txt; throw 'the server did not answer' }
+            $a = Invoke-WebRequest http://localhost:8000/admin -UseBasicParsing
+            if ($a.StatusCode -ne 200) { throw 'admin page did not open' }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+
+  repair-and-update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup-Auto-Repair.bat in test mode
+        shell: cmd
+        working-directory: server
+        run: |
+          set SETUP_DRYRUN=1
+          call Setup-Auto-Repair.bat
+          if errorlevel 1 exit /b 1
+
+      - name: The check leaves a healthy server alone and starts a stopped one (Windows PowerShell 5.1)
+        shell: powershell
+        working-directory: server
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+          $data = Join-Path $env:RUNNER_TEMP 'repair-data'
+          $env:SOLAR_DATA_DIR = $data
+          $env:PORT = '8000'
+          $log = Join-Path $env:RUNNER_TEMP 'repair.log'
+          $p = Start-Process node -ArgumentList 'server.mjs' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 20 -and -not $ok; $i++) { Start-Sleep -Seconds 1; try { $ok = [bool](Invoke-RestMethod http://localhost:8000/api/health).ok } catch { } }
+            if (-not $ok) { Get-Content err.txt; throw 'the server did not start' }
+            # healthy: says nothing and changes nothing
+            $out = & ./scripts/check-server.ps1 -Port 8000 -LogFile $log -DryRun
+            if ($out) { throw ('a healthy server should give no messages, got: ' + ($out -join ' | ')) }
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
+          Start-Sleep -Seconds 2
+          # stopped: it notices (dry run only says what it would do)
+          $out = (& ./scripts/check-server.ps1 -Port 8000 -LogFile $log -DryRun) -join "`n"
+          $out
+          if ($out -notmatch 'did not answer on port 8000') { throw 'it did not notice that the server was stopped' }
+          if ($out -notmatch 'would stop any stuck copy of the server and start it') { throw 'it did not plan to start the server' }
+          if (-not (Test-Path $log)) { throw 'no log was written' }
+
+      - name: A switched-off internet address is switched on; a signed-out Tailscale is only reported
+        shell: powershell
+        working-directory: server
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'fakets'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $calls = Join-Path $dir 'calls.txt'
+          # a pretend tailscale: it writes down what it was asked, and answers like a laptop with no funnel
+          Set-Content -Path (Join-Path $dir 'ts.bat') -Value @(
+            '@echo off',
+            ('echo %* >> "' + $calls + '"'),
+            'if "%1"=="funnel" if "%2"=="status" (echo No serve config& exit /b 0)',
+            'if "%1"=="status" (echo %FAKE_TS_STATE%& exit /b 0)',
+            'exit /b 0'
+          ) -Encoding Ascii
+          $ts = Join-Path $dir 'ts.bat'
+          $log = Join-Path $dir 'repair.log'
+
+          # the server is "running": a tiny stand-in that answers /api/health
+          $http = Start-Job -ScriptBlock {
+            $l = New-Object System.Net.HttpListener
+            $l.Prefixes.Add('http://localhost:8123/')
+            $l.Start()
+            while ($true) {
+              $c = $l.GetContext()
+              $b = [Text.Encoding]::UTF8.GetBytes('{"ok":true}')
+              $c.Response.ContentType = 'application/json'
+              $c.Response.OutputStream.Write($b, 0, $b.Length)
+              $c.Response.Close()
+            }
+          }
+          try {
+            Start-Sleep -Seconds 3
+            $env:FAKE_TS_STATE = '100.1.1.1 laptop me@ windows -'
+            $out = (& ./scripts/check-server.ps1 -Port 8123 -Tailscale $ts -LogFile $log -DryRun) -join "`n"
+            $out
+            if ($out -notmatch 'switched off') { throw 'it did not notice the internet address was off' }
+            $written = (Get-Content $log -Raw)
+            if ($written -notmatch 'would run: tailscale funnel --bg 8123') { throw 'it did not plan to switch the address on' }
+
+            # for real this time (the fake tailscale records the call)
+            Remove-Item $calls -ErrorAction SilentlyContinue
+            $out = (& ./scripts/check-server.ps1 -Port 8123 -Tailscale $ts -LogFile $log) -join "`n"
+            $out
+            if (-not (Test-Path $calls)) { throw 'tailscale was never called' }
+            if ((Get-Content $calls) -notcontains 'funnel --bg 8123 ') { Get-Content $calls; throw 'funnel --bg was not run' }
+
+            # signed out: tells the person, does not try to switch anything on
+            Remove-Item $calls -ErrorAction SilentlyContinue
+            $env:FAKE_TS_STATE = 'Logged out.'
+            $out = (& ./scripts/check-server.ps1 -Port 8123 -Tailscale $ts -LogFile $log) -join "`n"
+            $out
+            if ($out -notmatch 'signed out') { throw 'it did not report the sign-out' }
+            if ((Get-Content $calls -ErrorAction SilentlyContinue) -match 'funnel --bg') { throw 'it tried to switch the address on while signed out' }
+          } finally {
+            Stop-Job $http -ErrorAction SilentlyContinue
+            Remove-Job $http -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: The scheduled task can be made, runs on sign-in and every 5 minutes
+        shell: powershell
+        working-directory: server
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'Solar Plant server check TEST'
+          ./scripts/make-repair-task.ps1 -Script (Resolve-Path ./scripts/check-server.ps1).Path -TaskName $name
+          try {
+            $t = Get-ScheduledTask -TaskName $name
+            if ($t.Actions[0].Execute -ne 'powershell.exe') { throw 'wrong program' }
+            if ($t.Actions[0].Arguments -notmatch 'check-server\.ps1') { throw 'wrong script' }
+            if (@($t.Triggers).Count -ne 2) { throw 'expected two triggers' }
+            $rep = @($t.Triggers | Where-Object { $_.Repetition.Interval })[0].Repetition.Interval
+            if ($rep -ne 'PT5M') { throw ('repeat every ' + $rep) }
+            if ($t.Principal.RunLevel -ne 'Highest') { throw 'not highest' }
+            $t.Triggers | Format-List *
+          } finally {
+            Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+          }
+
+      - name: Update-Solar-Server.bat brings a copy up to date and leaves data and settings alone
+        shell: cmd
+        run: |
+          xcopy /E /I /Q /Y server "%RUNNER_TEMP%\srvcopy" >nul
+          rem a copy that is missing program files, with its own settings and data
+          del "%RUNNER_TEMP%\srvcopy\src\veera.mjs"
+          rmdir /s /q "%RUNNER_TEMP%\srvcopy\public"
+          echo MY_SETTING=keep-me> "%RUNNER_TEMP%\srvcopy\.env"
+          mkdir "%RUNNER_TEMP%\srvcopy\SolarPlantData"
+          echo precious> "%RUNNER_TEMP%\srvcopy\SolarPlantData\keep.txt"
+          cd /d "%RUNNER_TEMP%\srvcopy"
+          set UPDATE_NOPAUSE=1
+          set UPDATE_NORESTART=1
+          call Update-Solar-Server.bat
+          if errorlevel 1 exit /b 1
+
+      - name: The update put the program files back and kept the data and settings
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'srvcopy'
+          if (-not (Test-Path (Join-Path $d 'src/veera.mjs'))) { throw 'src was not brought up to date' }
+          if (-not (Test-Path (Join-Path $d 'public/admin.html'))) { throw 'public was not brought back' }
+          if ((Get-Content (Join-Path $d '.env') -Raw).Trim() -ne 'MY_SETTING=keep-me') { throw '.env was touched' }
+          if ((Get-Content (Join-Path $d 'SolarPlantData/keep.txt') -Raw).Trim() -ne 'precious') { throw 'data was touched' }
+

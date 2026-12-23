@@ -1,0 +1,2 @@
+# Windows batch files keep their CRLF line ends exactly as stored (also in the ZIP download)
+*.bat -text

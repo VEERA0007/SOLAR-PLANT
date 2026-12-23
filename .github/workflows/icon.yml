@@ -1,0 +1,38 @@
+name: Render app icon
+
+# Draws the login-page emblem with the app's own drawing code and saves the pictures on the
+# branch "ci-icon". Run it by hand (Actions > Render app icon > Run workflow) after the emblem changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'ci/icon-render' ]
+
+permissions:
+  contents: write
+
+jobs:
+  icon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: tools/scaffold.sh web
+      - run: flutter pub get
+      - name: Draw the emblem
+        run: flutter test tools/icon/render_icon_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: icon_out/
+      - name: Save the pictures on a review branch
+        run: |
+          rm -rf /tmp/icons && mkdir /tmp/icons
+          cp icon_out/*.png /tmp/icons/
+          cd /tmp/icons
+          git init -q -b ci-icon
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A . && git commit -qm "app icon pictures for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-icon

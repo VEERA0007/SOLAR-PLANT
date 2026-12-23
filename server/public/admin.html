@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solar Plant server - admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Solar Plant server <span id="ver" class="muted"></span></div>
+    <div class="top-right">
+      <span id="clock" class="muted"></span>
+      <button id="logout" class="ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <p class="muted">Loading...</p>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/admin/admin.js" defer></script>
+</body>
+</html>
