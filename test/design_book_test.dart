@@ -43,6 +43,8 @@ Future<void> _loadFonts() async {
     byFamily.putIfAbsent(n.split('-').first, () => []).add(f);
   }
   const dejavu = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  // ignore: avoid_print
+  print('extra font present: ${File(dejavu).existsSync()}');
   if (File(dejavu).existsSync()) {
     final loader = FontLoader('DejaVuSans')..addFont(Future.value(ByteData.view(Uint8List.fromList(File(dejavu).readAsBytesSync()).buffer)));
     await loader.load();
@@ -88,7 +90,10 @@ Widget _app(AppState s, Widget home) => ListenableBuilder(
           key: _key,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: base.copyWith(textTheme: base.textTheme.apply(fontFamilyFallback: const ['DejaVuSans'])),
+            theme: base.copyWith(
+              textTheme: base.textTheme.apply(fontFamilyFallback: const ['DejaVuSans']),
+              primaryTextTheme: base.primaryTextTheme.apply(fontFamilyFallback: const ['DejaVuSans']),
+            ),
             builder: (c, child) {
               final mq = MediaQuery.of(c);
               return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(autoTextScale(mq))), child: child!);
