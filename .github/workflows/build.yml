@@ -322,7 +322,13 @@ jobs:
           find dist -type f -print
           # only the app files go into the release, not the layout screenshots
           FILES=$(find dist/android-apk dist/web-zip dist/windows-zip dist/mac-zip dist/linux-targz dist/iphone-ipa -type f 2>/dev/null || true)
-          gh release create "$TAG" $FILES \
-            --title "Solar Plant $VERSION (build $BUILD)" \
-            --notes "Version $VERSION, build $BUILD. Android phones: install the .apk (the live app with SMS sign-in). Windows: unzip and open solar_plant.exe. Mac: unzip, then right-click the app > Open. Linux: unpack the .tar.gz and run ./solar_plant. iPhone: the .ipa is not signed and needs an Apple developer account or a signing tool. Web: unzip and host. Windows, Mac, Linux and iPhone builds are the offline demo app for now." \
-            --latest
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # This build was started again (for example because GitHub had no free Mac machine the first time):
+            # add the files that were missing to the release that already exists.
+            gh release upload "$TAG" $FILES --clobber
+          else
+            gh release create "$TAG" $FILES \
+              --title "Solar Plant $VERSION (build $BUILD)" \
+              --notes "Version $VERSION, build $BUILD. Android phones: install the .apk (the live app with SMS sign-in). Windows: unzip and open solar_plant.exe. Mac: unzip, then right-click the app > Open. Linux: unpack the .tar.gz and run ./solar_plant. iPhone: the .ipa is not signed and needs an Apple developer account or a signing tool. Web: unzip and host. Windows, Mac, Linux and iPhone builds are the offline demo app for now." \
+              --latest
+          fi
