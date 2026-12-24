@@ -203,7 +203,8 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       await _save(t, '01-login-customer-$mode');
       await t.tap(find.text('Employee').first);
-      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(seconds: 2));
       await _save(t, '02-login-employee-$mode');
       await t.pumpWidget(const SizedBox());
     });
