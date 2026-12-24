@@ -40,6 +40,11 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 
+/** Replaces everything inside a box. Empty slots (null or false) are skipped, because the browser would print them as the word "null". */
+function fill(box, ...kids) {
+  box.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+}
+
 let toastTimer = 0;
 function toast(msg, bad = false) {
   $toast.textContent = msg;
@@ -587,7 +592,8 @@ function viewAttendance(root) {
       const r = await api('GET', '/api/admin/team/attendance?day=' + encodeURIComponent(day.value));
       const present = new Set(r.items.map((a) => a.ownerMobile));
       const absent = state.overview.users.filter((u) => u.role === 'employee' && u.active && !present.has(u.mobile));
-      out.replaceChildren(
+      fill(
+        out,
         table(
           ['Employee', 'Check-in', 'Check-out', 'Where', 'Distance', 'Photo'],
           r.items.map((a) => [
@@ -830,7 +836,8 @@ function viewSalary(root) {
       h('b', { text: t.deduction ? '- ' + rs(t.deduction) : '-' }), h('b', { text: t.adjustment ? rs(t.adjustment) : '-' }),
       h('b', { text: rs(t.netSalary) }), h('b', { text: rs(t.tourToReimburse) }), h('b', { text: rs(t.totalToPay) }), '',
     ]);
-    out.replaceChildren(
+    fill(
+      out,
       missing ? h('p', { class: 'err small', text: missing + ' employee(s) have no monthly salary yet. Set it under People > Edit.' }) : null,
       table(
         ['Employee', 'Monthly salary', 'Present', 'Paid leave', 'Loss of pay', 'Half days', 'No record', 'Deduction', 'Adjustment', 'Net salary', 'Tour bills to pay', 'Total to pay', ''],
