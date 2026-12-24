@@ -87,7 +87,7 @@ jobs:
       - name: Version
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Live settings
         # Live build: the laptop server address and the Firebase values come from live-settings.env
         # or from repository variables (Settings > Secrets and variables > Actions > Variables).
@@ -142,7 +142,7 @@ jobs:
       - name: Version
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Scaffold
         run: tools/scaffold.sh web
       - run: flutter pub get
@@ -177,7 +177,7 @@ jobs:
         shell: bash
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Scaffold
         shell: bash
         run: tools/scaffold.sh windows
@@ -217,7 +217,7 @@ jobs:
       - name: Version
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Scaffold
         run: tools/scaffold.sh macos
       - run: flutter pub get
@@ -254,7 +254,7 @@ jobs:
       - name: Version
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Scaffold (also puts the icon in)
         run: tools/scaffold.sh linux
       - run: flutter pub get
@@ -283,7 +283,7 @@ jobs:
       - name: Version
         run: |
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))" >> "$GITHUB_ENV"
       - name: Scaffold
         run: tools/scaffold.sh ios
       - run: flutter pub get
@@ -317,7 +317,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(cat VERSION | tr -d '[:space:]')"
-          BUILD=$(( ${{ github.run_number }} + 100 ))
+          BUILD=$(( ${{ github.run_number }} + ${{ github.repository == 'VEERA0007/SOLAR-PLANT' && 100 || 1100 }} ))
           TAG="build-$BUILD"
           find dist -type f -print
           # only the app files go into the release, not the layout screenshots
