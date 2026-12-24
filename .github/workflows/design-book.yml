@@ -30,6 +30,8 @@ jobs:
       - run: flutter pub get
       - name: Fonts for the pictures
         run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core || true
+      - name: Which name does the test tool use for its plain font
+        run: grep -rn "FlutterTest\|'Ahem'" "$(dirname "$(dirname "$(which flutter)")")/packages/flutter_test/lib" | head -20 || true
       - name: Draw
         env:
           TZ: Asia/Kolkata
