@@ -21,12 +21,16 @@ if not exist "server.mjs" (
   exit /b 1
 )
 
+rem The GitHub address that holds the project (owner/name). Change this one line if the project lives somewhere else.
+rem The repository must be public so the laptop can download it without signing in.
+set "SOLAR_REPO=VEERA0007/SOLAR-PLANT"
+
 set "WORK=%TEMP%\solar-plant-update"
 if exist "%WORK%" rmdir /s /q "%WORK%"
 mkdir "%WORK%"
 
 echo Downloading the newest version from GitHub. This takes a minute or two...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/VEERA0007/SOLAR-PLANT/archive/refs/heads/main.zip' -OutFile '%WORK%\main.zip'; Expand-Archive -LiteralPath '%WORK%\main.zip' -DestinationPath '%WORK%\new' -Force } catch { Write-Host $_.Exception.Message; exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/%SOLAR_REPO%/archive/refs/heads/main.zip' -OutFile '%WORK%\main.zip'; Expand-Archive -LiteralPath '%WORK%\main.zip' -DestinationPath '%WORK%\new' -Force } catch { Write-Host $_.Exception.Message; exit 1 }"
 if errorlevel 1 (
   echo.
   echo Could not download the new version. Please check the internet and try again.

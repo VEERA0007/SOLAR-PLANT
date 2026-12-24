@@ -7,6 +7,16 @@ PLATFORMS="${1:-android}"
 flutter create --project-name solar_plant --org com.gensolar --platforms="$PLATFORMS" --no-pub .
 rm -f test/widget_test.dart
 
+# Point the in-app update check and the tariff refresh at the GitHub repository that is building this app,
+# so a copy of the project pushed to any other repository updates itself from its own Releases.
+# (In the original repository this changes nothing.)
+if [[ "${GITHUB_REPOSITORY:-}" == */* ]]; then
+  for f in lib/core/update.dart lib/core/tariff.dart; do
+    sed "s#VEERA0007/SOLAR-PLANT#${GITHUB_REPOSITORY}#g" "$f" > "$f.new" && mv "$f.new" "$f"
+  done
+  echo "update address set to ${GITHUB_REPOSITORY}"
+fi
+
 if [[ "$PLATFORMS" == *android* ]]; then
 python3 - <<'PY'
 import re, os
