@@ -56,7 +56,7 @@ Future<void> _loadFonts() async {
   // Widgets that set a size and colour but no font name (some drop-down lists) are drawn with the test
   // tool's plain block font. Give that default name the real Roboto so the pictures show readable words.
   if (byFamily.containsKey('Roboto')) {
-    for (final name in const ['Ahem', 'FlutterTest']) {
+    for (final name in const ['Arial', 'Helvetica', 'sans-serif', 'Ahem', 'FlutterTest']) {
       final plain = FontLoader(name);
       for (final f in byFamily['Roboto']!) {
         plain.addFont(Future.value(ByteData.view(Uint8List.fromList(f.readAsBytesSync()).buffer)));
