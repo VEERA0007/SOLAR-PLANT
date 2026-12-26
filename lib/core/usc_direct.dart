@@ -10,8 +10,18 @@ class DirectUscSource implements UscSource {
   @override
   bool needsCaptcha(UscDiscom discom) => discom.code == 'TGSPDCL';
 
+  /// APSPDCL can ask for the mobile number linked to the service number.
   @override
-  Future<UscRecord> fetch({required String usc, required UscDiscom discom, String? captcha, String? captchaId}) async {
+  bool offersMobile(UscDiscom discom) => discom.code == 'APSPDCL';
+
+  @override
+  Future<UscRecord> fetch({
+    required String usc,
+    required UscDiscom discom,
+    String? captcha,
+    String? captchaId,
+    String? mobile,
+  }) async {
     final res = await BackendService.fetchUscBill(
       rawBaseUrl: '',
       usc: usc,
@@ -20,6 +30,7 @@ class DirectUscSource implements UscSource {
       category: 'residential',
       captchaId: captchaId,
       captchaAnswer: captcha,
+      mobileNumber: mobile,
     );
 
     final challenge = res.captchaChallenge;
@@ -31,22 +42,53 @@ class DirectUscSource implements UscSource {
       );
     }
     if (res.needsMobile) {
-      throw UscException(res.message ?? '${discom.code} needs the mobile number linked to this USC. Not supported on this screen yet.');
+      throw UscMobileRequired(res.message ?? '${discom.code} needs the mobile number linked to this USC. Type it below and tap Fetch again.');
     }
     if (!res.ok && res.history.isEmpty && res.avgMonthlyUnits <= 0 && res.avgMonthlyBill <= 0) {
       throw UscException(res.error ?? res.message ?? 'Could not fetch bill for USC $usc.');
     }
 
-    final months = <UscMonth>[
-      for (final h in res.history)
-        UscMonth(month: h.month, units: h.units, bill: h.amount, onPortal: true),
-    ];
+    final source = res.sourceLabel ?? '';
+    return recordFromResult(
+      res,
+      usc: usc,
+      discom: discom,
+      fetchedAt: DateTime.now(),
+      // The pay-gateway lookups return a rupee amount only. The units are worked out from it.
+      unitsEstimated: source.contains('Pay Gateway'),
+    );
+  }
+
+  /// Turns what a portal returned into a record: months named like "Nov 2025", oldest first,
+  /// one row per month. Kept separate from [fetch] so it can be tested without the network.
+  static UscRecord recordFromResult(
+    UscBillResult res, {
+    required String usc,
+    required UscDiscom discom,
+    required DateTime fetchedAt,
+    bool unitsEstimated = false,
+  }) {
+    final withKey = <int, UscMonth>{};
+    final unnamed = <UscMonth>[];
+    for (final h in res.history) {
+      final label = uscMonthLabel(h.month);
+      final key = uscMonthKey(h.month);
+      if (label == null || key == null) {
+        unnamed.add(UscMonth(month: h.month, units: h.units, bill: h.amount));
+      } else {
+        // If a month shows up twice, the first row (the portal's history table) is kept.
+        withKey.putIfAbsent(key, () => UscMonth(month: label, units: h.units, bill: h.amount));
+      }
+    }
+    final keys = withKey.keys.toList()..sort();
+    final months = <UscMonth>[for (final k in keys) withKey[k]!, ...unnamed];
+
     if (months.isEmpty) {
+      final label = uscMonthLabel(res.billDate);
       months.add(UscMonth(
-        month: res.billDate.isNotEmpty ? res.billDate : 'Latest',
+        month: label ?? (res.billDate.isNotEmpty ? res.billDate : 'Latest'),
         units: res.avgMonthlyUnits,
         bill: res.avgMonthlyBill,
-        onPortal: true,
         present: true,
       ));
     }
@@ -56,8 +98,11 @@ class DirectUscSource implements UscSource {
       discom: discom,
       consumerName: res.consumerName,
       address: res.address,
-      fetchedAt: DateTime.now(),
+      fetchedAt: fetchedAt,
       months: months,
+      sourceLabel: res.sourceLabel ?? '',
+      unitsEstimated: unitsEstimated,
+      category: res.category,
     );
   }
 }

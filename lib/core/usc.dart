@@ -22,6 +22,18 @@ enum UscRegion {
   }
 }
 
+/// How much bill history a DISCOM's public website gives without a personal login.
+enum UscCoverage {
+  /// The public lookup returns the last 12 months (TGSPDCL).
+  twelveMonths,
+
+  /// The public lookup returns the latest bill only. Older months are on the portal's history page.
+  latestOnly,
+
+  /// No public lookup. The bill history is behind the consumer login on the portal.
+  loginOnly,
+}
+
 /// One distribution company (DISCOM) inside a state.
 class UscDiscom {
   final String code;
@@ -31,21 +43,74 @@ class UscDiscom {
   /// Confirmed USC number lengths for this DISCOM. Empty means not confirmed yet,
   /// so the number can't be matched to it automatically.
   final List<int> usclengths;
-  const UscDiscom(this.code, this.name, this.region, {this.usclengths = const []});
+
+  /// What the public lookup can return for this DISCOM.
+  final UscCoverage coverage;
+
+  /// Official page where the consumer opens the bill history. Empty when not confirmed.
+  final String portalUrl;
+
+  /// Plain steps to copy the 12-month history from [portalUrl].
+  final String historySteps;
+  const UscDiscom(
+    this.code,
+    this.name,
+    this.region, {
+    this.usclengths = const [],
+    this.coverage = UscCoverage.loginOnly,
+    this.portalUrl = '',
+    this.historySteps = '',
+  });
 }
 
 /// DISCOMs offered for the lookup.
 const kDiscoms = <UscDiscom>[
-  UscDiscom('TGSPDCL', 'Southern Power Distribution (Hyderabad area)', UscRegion.telangana, usclengths: [9, 10, 11, 12]),
-  UscDiscom('TGNPDCL', 'Northern Power Distribution (Warangal / Karimnagar area)', UscRegion.telangana, usclengths: [8]),
-  UscDiscom('APSPDCL', 'Southern Power Distribution (Andhra Pradesh)', UscRegion.andhra),
-  UscDiscom('APEPDCL', 'Eastern Power Distribution (Visakhapatnam)', UscRegion.andhra),
-  UscDiscom('APCPDCL', 'Central Power Distribution (Vijayawada / Guntur)', UscRegion.andhra, usclengths: [13]),
-  UscDiscom('TPCODL', 'Central Odisha Distribution', UscRegion.odisha),
-  UscDiscom('TPNODL', 'Northern Odisha Distribution', UscRegion.odisha),
-  UscDiscom('TPSODL', 'Southern Odisha Distribution', UscRegion.odisha),
-  UscDiscom('TPWODL', 'Western Odisha Distribution', UscRegion.odisha),
-  UscDiscom('CSPDCL', 'Chhattisgarh State Power Distribution', UscRegion.chhattisgarh),
+  UscDiscom('TGSPDCL', 'Southern Power Distribution (Hyderabad area)', UscRegion.telangana,
+      usclengths: [9, 10, 11, 12],
+      coverage: UscCoverage.twelveMonths,
+      portalUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
+      historySteps: 'Open the TGSPDCL consumer page, enter your USC and the captcha, and open Bill History.'),
+  UscDiscom('TGNPDCL', 'Northern Power Distribution (Warangal / Karimnagar area)', UscRegion.telangana,
+      usclengths: [8],
+      coverage: UscCoverage.latestOnly,
+      portalUrl: 'https://tgnpdcl.com/Menu/KnowYourBillLT',
+      historySteps:
+          'Open TGNPDCL Know Your Bill, enter your USC and open Bill History. Copy the month, units and bill rows and paste them here.'),
+  UscDiscom('APSPDCL', 'Southern Power Distribution (Andhra Pradesh)', UscRegion.andhra,
+      coverage: UscCoverage.latestOnly,
+      portalUrl: 'https://www.apspdcl.in/ConsumerDashboard/serviceDetails.jsp',
+      historySteps:
+          'Open the APSPDCL consumer dashboard, enter your service number, then open Bill History (receipts for up to 24 months). Copy the rows and paste them here.'),
+  UscDiscom('APEPDCL', 'Eastern Power Distribution (Visakhapatnam)', UscRegion.andhra,
+      coverage: UscCoverage.latestOnly,
+      portalUrl: 'https://www.apeasternpower.com/viewBillDetailsMain',
+      historySteps:
+          'Open APEPDCL View Bill, enter your service number and the captcha, then open the payment history. Copy the rows and paste them here.'),
+  UscDiscom('APCPDCL', 'Central Power Distribution (Vijayawada / Guntur)', UscRegion.andhra,
+      usclengths: [13],
+      portalUrl: 'https://www.apcpdcl.in',
+      historySteps:
+          'Open APCPDCL, enter your service number and the captcha, and open the bill history. Copy the rows and paste them here.'),
+  UscDiscom('TPCODL', 'Central Odisha Distribution', UscRegion.odisha,
+      portalUrl: 'https://www.tpcentralodisha.com/customerzone/consumer-portal',
+      historySteps:
+          'Log in to the TPCODL consumer portal and open Billing, then Current and Bill History. Copy the rows and paste them here.'),
+  UscDiscom('TPNODL', 'Northern Odisha Distribution', UscRegion.odisha,
+      portalUrl: 'https://www.tpnodl.com',
+      historySteps:
+          'Log in to the TPNODL consumer portal and open Billing, then Current and Bill History. Copy the rows and paste them here.'),
+  UscDiscom('TPSODL', 'Southern Odisha Distribution', UscRegion.odisha,
+      portalUrl: 'https://www.tpsouthernodisha.com',
+      historySteps:
+          'Log in to the TPSODL consumer portal and open Billing, then Current and Bill History. Copy the rows and paste them here.'),
+  UscDiscom('TPWODL', 'Western Odisha Distribution', UscRegion.odisha,
+      portalUrl: 'https://www.tpwesternodisha.com',
+      historySteps:
+          'Log in to the TPWODL consumer portal and open Billing, then Current and Bill History. Copy the rows and paste them here.'),
+  UscDiscom('CSPDCL', 'Chhattisgarh State Power Distribution', UscRegion.chhattisgarh,
+      portalUrl: 'https://www.cspdcl.co.in/cseb/frmConsumerEseva.aspx',
+      historySteps:
+          'Open CSPDCL e-Seva, log in with your BP number, and open Online Billing for the previous 24 months of bills. Copy the rows and paste them here.'),
 ];
 
 List<UscDiscom> discomsFor(UscRegion r) => kDiscoms.where((d) => d.region == r).toList();
@@ -57,7 +122,7 @@ UscDiscom? discomByCode(String? code) {
   return null;
 }
 
-/// USC numbers are 8 to 12 digits. Spaces are ignored.
+/// USC numbers are digits only. Spaces are ignored. The length rule is confirmed per DISCOM, else 8 to 16.
 String? validateUsc(String raw, {UscDiscom? discom}) {
   final v = cleanUscNumber(raw);
   if (v.isEmpty) return 'Enter the USC number';
@@ -68,7 +133,8 @@ String? validateUsc(String raw, {UscDiscom? discom}) {
     }
     return null;
   }
-  if (v.length < 8 || v.length > 12) return 'USC number is 8 to 12 digits';
+  // Lengths are not confirmed for this DISCOM. Some Andhra and Odisha numbers are longer than 12 digits.
+  if (v.length < 8 || v.length > 16) return 'USC number is 8 to 16 digits';
   return null;
 }
 
@@ -98,6 +164,9 @@ class UscMonth {
   /// True for the current, unpaid bill.
   final bool present;
 
+  /// True when the user pasted this month from the portal instead of the app fetching it.
+  final bool pasted;
+
   const UscMonth({
     required this.month,
     required this.units,
@@ -108,6 +177,7 @@ class UscMonth {
     this.balance = 0,
     this.onPortal = true,
     this.present = false,
+    this.pasted = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -120,6 +190,7 @@ class UscMonth {
         'balance': balance,
         'onPortal': onPortal,
         'present': present,
+        'pasted': pasted,
       };
 
   factory UscMonth.fromJson(Map<String, dynamic> j) => UscMonth(
@@ -132,6 +203,7 @@ class UscMonth {
         balance: (j['balance'] as num? ?? 0).toDouble(),
         onPortal: j['onPortal'] as bool? ?? true,
         present: j['present'] as bool? ?? false,
+        pasted: j['pasted'] as bool? ?? false,
       );
 }
 
@@ -232,6 +304,15 @@ class UscRecord {
   /// Current bill details. Null when the portal did not return them.
   final BillDetail? bill;
 
+  /// Where the figures came from, for example "TGSPDCL Direct API". Empty for pasted rows.
+  final String sourceLabel;
+
+  /// True when the portal gave only a rupee amount and the units were worked out from it.
+  final bool unitsEstimated;
+
+  /// The connection category as the portal words it ("Domestic", "Commercial", ...). Empty when unknown.
+  final String category;
+
   const UscRecord({
     required this.usc,
     required this.discom,
@@ -240,15 +321,58 @@ class UscRecord {
     required this.fetchedAt,
     this.address = '',
     this.bill,
+    this.sourceLabel = '',
+    this.unitsEstimated = false,
+    this.category = '',
   });
+
+  /// Months the app fetched from the portal itself (not pasted).
+  int get fetchedMonths => months.where((m) => m.onPortal && !m.pasted).length;
+
+  /// Months the user pasted from the portal.
+  int get pastedMonths => months.where((m) => m.pasted).length;
+
+  /// How many of the last 12 months have no bill figures. The averages use only the months found.
+  int get monthsShort => 12 - billedCount;
+
+  /// This record with [pasted] months added. A month the app already fetched keeps its own figures.
+  UscRecord withPastedMonths(List<UscMonth> pasted) {
+    final byKey = <int, UscMonth>{};
+    final others = <UscMonth>[];
+    for (final m in pasted) {
+      final k = uscMonthKey(m.month);
+      if (k != null) byKey[k] = m;
+    }
+    for (final m in months) {
+      final k = uscMonthKey(m.month);
+      if (k == null) {
+        others.add(m);
+      } else if (m.units > 0 || m.bill > 0 || !byKey.containsKey(k)) {
+        byKey[k] = m;
+      }
+    }
+    final keys = byKey.keys.toList()..sort();
+    return UscRecord(
+      usc: usc,
+      discom: discom,
+      consumerName: consumerName,
+      address: address,
+      fetchedAt: fetchedAt,
+      bill: bill,
+      sourceLabel: sourceLabel,
+      unitsEstimated: unitsEstimated,
+      category: category,
+      months: [for (final k in keys) byKey[k]!, ...others],
+    );
+  }
 
   /// The most recent 12 months (oldest first). Missing months count as 0.
   List<UscMonth> get last12 => months.length <= 12 ? months : months.sublist(months.length - 12);
 
   int get missingMonths => last12.where((m) => !m.onPortal).length;
 
-  /// Months on the portal, out of the months in the list.
-  int get verifiedMonths => months.where((m) => m.onPortal).length;
+  /// Months that came from the portal, out of the months in the list. Pasted months are counted apart.
+  int get verifiedMonths => months.where((m) => m.onPortal && !m.pasted).length;
 
   /// Billed months among the last 12: on the portal, with units or a bill.
   List<UscMonth> get billed => last12.where((m) => m.onPortal && (m.units > 0 || m.bill > 0)).toList();
@@ -276,6 +400,9 @@ class UscRecord {
         'fetchedAt': fetchedAt.toIso8601String(),
         'months': months.map((m) => m.toJson()).toList(),
         'bill': bill?.toJson(),
+        'source': sourceLabel,
+        'unitsEstimated': unitsEstimated,
+        'category': category,
       };
 
   /// Returns null when the saved data is damaged or its DISCOM is no longer known.
@@ -292,6 +419,9 @@ class UscRecord {
         fetchedAt: DateTime.parse(j['fetchedAt'] as String),
         months: (j['months'] as List).map((e) => UscMonth.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
         bill: b is Map ? BillDetail.fromJson(Map<String, dynamic>.from(b)) : null,
+        sourceLabel: j['source'] as String? ?? '',
+        unitsEstimated: j['unitsEstimated'] as bool? ?? false,
+        category: j['category'] as String? ?? '',
       );
     } catch (_) {
       return null;
@@ -315,14 +445,29 @@ class UscCaptchaRequired extends UscException {
   const UscCaptchaRequired(String message, {required this.captchaId, required this.image}) : super(message);
 }
 
+/// The portal needs the mobile number linked to the USC. Type it and fetch again.
+class UscMobileRequired extends UscException {
+  const UscMobileRequired(String message) : super(message);
+}
+
 /// Where the data comes from. The live portal connector implements this per DISCOM.
 abstract class UscSource {
   /// Throws [UscException] with a readable message when data can't be fetched.
   /// [captchaId] comes back from a captcha challenge; send it with the typed [captcha].
-  Future<UscRecord> fetch({required String usc, required UscDiscom discom, String? captcha, String? captchaId});
+  /// [mobile] is the 10-digit number linked to the USC, for portals that ask for it.
+  Future<UscRecord> fetch({
+    required String usc,
+    required UscDiscom discom,
+    String? captcha,
+    String? captchaId,
+    String? mobile,
+  });
 
   /// True when this DISCOM needs the user to type the captcha shown by the portal.
   bool needsCaptcha(UscDiscom discom);
+
+  /// True when this DISCOM can use the mobile number linked to the USC.
+  bool offersMobile(UscDiscom discom);
 }
 
 /// Used until a portal connector is configured for a DISCOM. It never invents data.
@@ -333,7 +478,16 @@ class UnconfiguredUscSource implements UscSource {
   bool needsCaptcha(UscDiscom discom) => true;
 
   @override
-  Future<UscRecord> fetch({required String usc, required UscDiscom discom, String? captcha, String? captchaId}) async {
+  bool offersMobile(UscDiscom discom) => false;
+
+  @override
+  Future<UscRecord> fetch({
+    required String usc,
+    required UscDiscom discom,
+    String? captcha,
+    String? captchaId,
+    String? mobile,
+  }) async {
     throw UscException('${discom.code} lookup is not connected yet. No bill data was shown.');
   }
 }
@@ -375,32 +529,132 @@ class PastedBills {
 
 const _monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-int _monthKey(String label) {
-  final y = int.parse(label.substring(4));
-  return y * 12 + _monthShort.indexOf(label.substring(0, 3));
+int? _monthIndex(String name) {
+  if (name.length < 3) return null;
+  final i = _monthShort.indexWhere((x) => x.toLowerCase() == name.substring(0, 3).toLowerCase());
+  return i < 0 ? null : i;
 }
 
-/// Reads lines like "Nov 2025 360 2580" (month, year, units, bill). Returns rows oldest first.
+int? _yearOf(String y) {
+  final v = int.tryParse(y);
+  if (v == null) return null;
+  final full = y.length == 2 ? 2000 + v : v;
+  return full >= 2000 && full <= 2100 ? full : null;
+}
+
+/// One month token found at the start of a text, and where the text after it begins.
+class _MonthHit {
+  final int year;
+  final int month; // 0-11
+  final int end;
+  const _MonthHit(this.year, this.month, this.end);
+}
+
+/// Reads a month from the ways the portals write it: "Nov 2025", "NOV-25", "November, 2025",
+/// "01-Nov-2025", "11/2025", "2025-11", "2025-11-09", "09-11-2025" and "202511".
+/// With [anchored] the month has to start the text. Otherwise it may sit anywhere in it.
+_MonthHit? _findMonth(String text, {required bool anchored}) {
+  final pre = anchored ? r'^\s*' : '';
+  // Day, month name and year: 01-Nov-2025
+  var m = RegExp('$pre(\\d{1,2})[\\s\\-/.]([A-Za-z]{3})[A-Za-z]*[\\s\\-/.,\']*(\\d{4}|\\d{2})(?!\\d)').firstMatch(text);
+  if (m != null) {
+    final mi = _monthIndex(m.group(2)!);
+    final y = _yearOf(m.group(3)!);
+    if (mi != null && y != null) return _MonthHit(y, mi, m.end);
+  }
+  // Month name and year: Nov 2025, NOV-25, November, 2025
+  final nameYear = RegExp('$pre([A-Za-z]{3})[A-Za-z]*\\.?[\\s\\-/,\']*(\\d{4}|\\d{2})(?!\\d)');
+  for (final hit in nameYear.allMatches(text)) {
+    final mi = _monthIndex(hit.group(1)!);
+    final y = _yearOf(hit.group(2)!);
+    if (mi != null && y != null) return _MonthHit(y, mi, hit.end);
+    if (anchored) break;
+  }
+  // Year first: 2025-11 or 2025-11-09
+  m = RegExp('$pre(\\d{4})[\\-/.](\\d{1,2})(?:[\\-/.](\\d{1,2})(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+\\-]\\d{2}:?\\d{2})?)?)?(?!\\d)').firstMatch(text);
+  if (m != null) {
+    final y = _yearOf(m.group(1)!);
+    final mo = int.parse(m.group(2)!);
+    if (y != null && mo >= 1 && mo <= 12) return _MonthHit(y, mo - 1, m.end);
+  }
+  // Day first: 09-11-2025
+  m = RegExp('$pre(\\d{1,2})[\\-/.](\\d{1,2})[\\-/.](\\d{4})(?!\\d)').firstMatch(text);
+  if (m != null) {
+    final y = _yearOf(m.group(3)!);
+    final mo = int.parse(m.group(2)!);
+    if (y != null && mo >= 1 && mo <= 12) return _MonthHit(y, mo - 1, m.end);
+  }
+  // Month and year: 11/2025
+  m = RegExp('$pre(\\d{1,2})[\\-/.](\\d{4})(?!\\d)').firstMatch(text);
+  if (m != null) {
+    final y = _yearOf(m.group(2)!);
+    final mo = int.parse(m.group(1)!);
+    if (y != null && mo >= 1 && mo <= 12) return _MonthHit(y, mo - 1, m.end);
+  }
+  // Six digits: 202511
+  m = RegExp('$pre(\\d{4})(\\d{2})(?!\\d)').firstMatch(text);
+  if (m != null) {
+    final y = _yearOf(m.group(1)!);
+    final mo = int.parse(m.group(2)!);
+    if (y != null && mo >= 1 && mo <= 12) return _MonthHit(y, mo - 1, m.end);
+  }
+  return null;
+}
+
+/// "Nov 2025" for any month label the portals use, or null when it is not a month.
+String? uscMonthLabel(String raw) {
+  final h = _findMonth(raw.trim(), anchored: false);
+  return h == null ? null : '${_monthShort[h.month]} ${h.year}';
+}
+
+/// A number that grows month by month (year * 12 + month), or null when [raw] is not a month.
+int? uscMonthKey(String raw) {
+  final h = _findMonth(raw.trim(), anchored: false);
+  return h == null ? null : h.year * 12 + h.month;
+}
+
+/// Reads one pasted line: a month first, then units and bill as the first two numbers after it.
+UscMonth? _readBillLine(String line) {
+  // A serial number such as "1." or "3)" in front of the month is ignored.
+  final body = line.replaceFirst(RegExp(r'^\s*\d{1,2}[.)]\s+'), '');
+  final hit = _findMonth(body, anchored: true);
+  if (hit == null) return null;
+  final rest = body.substring(hit.end);
+  final nums = <double>[];
+  for (final n in RegExp(r'\d[\d,]*(?:\.\d+)?').allMatches(rest)) {
+    final v = double.tryParse(n.group(0)!.replaceAll(',', ''));
+    if (v != null) nums.add(v);
+    if (nums.length == 2) break;
+  }
+  if (nums.length < 2) return null;
+  if (nums[0] < 0 || nums[0] >= 1000000 || nums[1] < 0 || nums[1] >= 100000000) return null;
+  return UscMonth(
+    month: '${_monthShort[hit.month]} ${hit.year}',
+    units: nums[0],
+    bill: nums[1],
+    pasted: true,
+  );
+}
+
+/// Reads rows copied from a portal's bill history, one month per line, for example
+/// "Nov 2025 360 2580", "NOV-2025 | 360 | 2,580.00" or "11/2025 360 Rs. 2580".
+/// The first two numbers after the month are the units and the bill. Returns rows oldest first.
+/// A repeated month keeps the last line. Lines without any digit (column headings) are ignored.
 PastedBills parsePastedBills(String text) {
-  final re = RegExp(r"^\s*([A-Za-z]{3})[A-Za-z]*\.?[\s\-/,']*(\d{4})\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s*$");
-  final rows = <UscMonth>[];
+  final byKey = <int, UscMonth>{};
   var skipped = 0;
-  for (final raw in text.split('\n')) {
-    if (raw.trim().isEmpty) continue;
-    final m = re.firstMatch(raw);
-    final idx = m == null ? -1 : _monthShort.indexWhere((x) => x.toLowerCase() == m.group(1)!.toLowerCase());
-    if (m == null || idx < 0) {
+  for (final raw in text.split(RegExp(r'[\r\n]+'))) {
+    final line = raw.trim();
+    if (line.isEmpty || !RegExp(r'\d').hasMatch(line)) continue;
+    final row = _readBillLine(line);
+    if (row == null) {
       skipped++;
       continue;
     }
-    rows.add(UscMonth(
-      month: '${_monthShort[idx]} ${m.group(2)}',
-      units: double.parse(m.group(3)!.replaceAll(',', '')),
-      bill: double.parse(m.group(4)!.replaceAll(',', '')),
-    ));
+    byKey[uscMonthKey(row.month)!] = row;
   }
-  rows.sort((a, b) => _monthKey(a.month).compareTo(_monthKey(b.month)));
-  return PastedBills(rows, skipped);
+  final keys = byKey.keys.toList()..sort();
+  return PastedBills([for (final k in keys) byKey[k]!], skipped);
 }
 
 /// Turns the captcha image from the portal into bytes. Accepts a data URL or plain base64.
