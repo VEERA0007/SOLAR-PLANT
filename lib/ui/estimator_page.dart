@@ -815,7 +815,6 @@ class _EstimatorPageState extends State<EstimatorPage> {
     final plan = s.tariffCat;
     final u = _monthlyUnits;
     final quick = u > 0 ? _options(u)[SysType.onGrid] : null;
-    final book = s.book;
     final activeRate = _activeRate(u);
     final estBill = u > 0 ? (_num(tariffOverride) > 0 ? u * _num(tariffOverride) : plan.bill(u)) : 0.0;
     final effAvgRate = u > 0 ? (estBill / u) : activeRate;
