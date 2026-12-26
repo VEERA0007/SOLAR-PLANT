@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../core/appliance_data.dart';
 import '../core/backend_service.dart';
 import '../core/calc.dart';
@@ -9,18 +8,24 @@ import '../core/estimator_data.dart';
 import '../core/service_data.dart';
 import '../core/store.dart';
 import '../core/tariff.dart';
+import '../core/usc.dart';
+import '../core/usc_direct.dart';
 import '../core/quotation.dart';
 import 'panel_specs_page.dart';
 import 'quotation_sheet.dart';
 import 'roof_map.dart';
 import 'theme.dart';
+import 'usc_section.dart';
 
 /// Solar Estimator: New Install (with 4-state USC bill fetch, inline tariff/DISCOM
 /// selector, custom rate override, roof map, BOM, ROI & Customer page),
 /// Existing Plant Audit, and standalone Power Generation & Yield Calculator.
 class EstimatorPage extends StatefulWidget {
   final AppState state;
-  const EstimatorPage({super.key, required this.state});
+
+  /// Where USC bills come from. Tests pass a fake one; the app reads the DISCOM portals directly.
+  final UscSource uscSource;
+  const EstimatorPage({super.key, required this.state, this.uscSource = const DirectUscSource()});
   @override
   State<EstimatorPage> createState() => _EstimatorPageState();
 }
@@ -43,28 +48,16 @@ class _EstimatorPageState extends State<EstimatorPage> {
   bool slabOpen = false;
 
   // Live USC & Tariff sync state
-  bool fetchingUsc = false;
   bool syncingTariff = false;
-  bool uscRefreshingCaptcha = false;
-  bool uscNeedsMobile = false;
-  bool uscPasteOpen = false;
-  String uscMsg = '';
-  String uscMeta = '';
-  String uscEbillUrl = '';
   String syncedUscNo = '';
   String syncedUscDiscom = '';
-  bool uscErr = false;
-  UscCaptchaChallenge? uscCaptcha;
-  List<UscMonthEntry> uscMonths = [];
+  final UscLink _uscLink = UscLink();
+  UscRecord? _lastUsc; // the record last used for the estimate, shown again when USC Number is reopened
 
   final units = TextEditingController(text: '400');
   final bill = TextEditingController();
   final helperBillCtrl = TextEditingController();
   final uscCtrl = TextEditingController();
-  final captchaCtrl = TextEditingController();
-  final uscMobileCtrl = TextEditingController();
-  String mobileForUsc = ''; // the USC the typed mobile number belongs to
-  final uscPasteCtrl = TextEditingController();
   final tariffOverride = TextEditingController();
   final roof = TextEditingController();
   final backup = TextEditingController();
@@ -99,6 +92,9 @@ class _EstimatorPageState extends State<EstimatorPage> {
     phone.text = p.mobile;
     address.text = p.address;
     uscCtrl.text = p.serviceNo;
+    UscStore.load().then((list) {
+      if (mounted) _uscLink.saved.value = list;
+    });
     _takePush();
   }
 
@@ -111,12 +107,13 @@ class _EstimatorPageState extends State<EstimatorPage> {
   @override
   void dispose() {
     for (final c in [
-      units, bill, helperBillCtrl, uscCtrl, captchaCtrl, uscMobileCtrl, uscPasteCtrl, tariffOverride, roof, backup, inverterBrand,
+      units, bill, helperBillCtrl, uscCtrl, tariffOverride, roof, backup, inverterBrand,
       name, phone, address, plantTitleCtrl, search, exWp, exQty, exInv, exGen, customCost,
       genKw, genUse, genTariff,
     ]) {
       c.dispose();
     }
+    _uscLink.dispose();
     super.dispose();
   }
 
@@ -262,169 +259,57 @@ class _EstimatorPageState extends State<EstimatorPage> {
     if (s.result != null) _calc(go: false);
   }
 
-  void _applyPastedBills() {
-    final rows = BackendService.parsePastedBillRows(uscPasteCtrl.text);
-    if (rows.isEmpty) {
-      setState(() {
-        uscErr = true;
-        uscMsg = 'Could not detect monthly units. Example line: "Nov 2025 360 2580"';
-      });
-      return;
+  /// Opening USC Number again shows the record that was last used, instead of an empty form.
+  void _showUscAgain(String id) {
+    final last = _lastUsc;
+    if (id == 'usc' && mode != 'usc' && last != null && _uscLink.load.value == null) {
+      _uscLink.load.value = UscLoad(last);
     }
-    final withU = rows.where((r) => r.units > 0).toList();
-    final avgU = withU.isNotEmpty ? withU.fold(0.0, (a, r) => a + r.units) / withU.length : 0.0;
+  }
+
+  /// Takes the figures of a fetched or pasted USC record into the estimate.
+  void _applyUscRecord(UscRecord r) {
+    _lastUsc = r;
+    final avgU = r.avgUnits;
+    final avgB = r.avgBill;
     setState(() {
-      uscMonths = rows;
-      uscPasteOpen = false;
-      uscErr = false;
-      uscMeta = '';
+      // The tariff follows the DISCOM the bill came from.
+      final stateId = switch (r.discom.region) {
+        UscRegion.telangana => 'telangana',
+        UscRegion.andhra => 'andhra_pradesh',
+        UscRegion.odisha => 'odisha',
+        UscRegion.chhattisgarh => 'chhattisgarh',
+      };
+      final book = s.book;
+      if (book != null && book.states.any((x) => x.id == stateId)) {
+        if (s.prefs.stateId != stateId) s.chooseState(stateId);
+        final did = r.discom.code.toLowerCase();
+        if (s.st.discoms.any((d) => d.id == did)) s.prefs.discomId = did;
+        s.savePrefs();
+      }
+      // The connection category on the bill decides the tariff and whether the subsidy applies.
+      final found = connectionCategoryFrom(r.category);
+      if (found != null) {
+        category = found;
+        s.prefs.category = found == 'agricultural' ? s.prefs.category : tariffCategoryOf(found);
+        s.savePrefs();
+      }
+      uscCtrl.text = r.usc;
+      syncedUscNo = r.usc;
+      syncedUscDiscom = r.discom.code;
       if (avgU > 0) {
-        mode = 'units';
         units.text = avgU.round().toString();
+        final estBill = _num(tariffOverride) > 0 ? avgU * _num(tariffOverride) : s.tariffCat.bill(avgU);
+        bill.text = estBill.round().toString();
+        mode = 'units';
+      } else if (avgB > 0) {
+        bill.text = avgB.round().toString();
+        mode = 'bill';
       }
-      uscMsg = 'Imported ${rows.length} bill rows · Avg ${avgU.round()} kWh/mo';
+      if (r.consumerName.isNotEmpty) name.text = r.consumerName;
+      if (r.address.isNotEmpty) address.text = r.address;
     });
-  }
-
-  Future<void> _refreshCaptcha() async {
-    setState(() => uscRefreshingCaptcha = true);
-    final fresh = await BackendService.refreshCaptcha(s.prefs.backendUrl);
-    if (!mounted) return;
-    setState(() {
-      uscRefreshingCaptcha = false;
-      if (fresh != null) {
-        uscCaptcha = fresh;
-        captchaCtrl.clear();
-      } else {
-        uscErr = true;
-        uscMsg = 'Could not refresh security code. Check your API Server URL and try again.';
-      }
-    });
-  }
-
-  Future<void> _fetchUsc({bool withCaptcha = false}) async {
-    final clean = normalizeUsc(uscCtrl.text);
-    if (clean.length < 6) {
-      setState(() {
-        uscErr = true;
-        uscMsg = 'Enter a valid USC / Consumer Service Number (minimum 6 characters).';
-      });
-      return;
-    }
-    if (withCaptcha && captchaCtrl.text.trim().isEmpty) {
-      setState(() {
-        uscErr = true;
-        uscMsg = 'Enter the security code shown in the image first.';
-      });
-      return;
-    }
-    final cleanMobile = uscMobileCtrl.text.replaceAll(RegExp(r'\D'), '');
-    mobileForUsc = clean;
-    setState(() {
-      fetchingUsc = true;
-      uscErr = false;
-      uscMsg = withCaptcha
-          ? 'Verifying security code with ${s.discom.name}...'
-          : 'Connecting to ${s.discom.name} portal...';
-    });
-
-    final res = await BackendService.fetchUscBill(
-      rawBaseUrl: s.prefs.backendUrl,
-      usc: clean,
-      stateId: s.prefs.stateId,
-      discomId: s.discom.id,
-      category: s.prefs.category,
-      portalUrl: s.discom.url,
-      captchaId: withCaptcha ? uscCaptcha?.captchaId : null,
-      captchaAnswer: withCaptcha ? captchaCtrl.text.trim() : null,
-      mobileNumber: cleanMobile.length == 10 ? cleanMobile : null,
-    );
-
-    if (!mounted) return;
-    if (res.needsCaptcha) {
-      setState(() {
-        fetchingUsc = false;
-        uscErr = false;
-        uscCaptcha = res.captchaChallenge;
-        uscNeedsMobile = false;
-        captchaCtrl.clear();
-        uscMsg = res.message ?? res.captchaChallenge?.hint ?? 'Enter the security code shown below to fetch your live bill.';
-      });
-      return;
-    }
-
-    if (res.needsMobile) {
-      setState(() {
-        fetchingUsc = false;
-        uscErr = false;
-        uscCaptcha = null;
-        uscNeedsMobile = true;
-        uscMsg = res.message ?? 'Enter the 10-digit mobile number linked to this service number and tap Fetch.';
-      });
-      return;
-    }
-
-    if (res.ok) {
-      final metaParts = <String>[
-        if (res.contractedLoadKw != null && res.contractedLoadKw! > 0) '${res.contractedLoadKw!.toStringAsFixed(1)} kW Load',
-        if (res.phaseType.isNotEmpty) res.phaseType.replaceAll('_', ' '),
-        if (res.billDate.isNotEmpty) 'Bill: ${res.billDate}',
-      ];
-      setState(() {
-        fetchingUsc = false;
-        uscErr = false;
-        uscCaptcha = null;
-        uscNeedsMobile = false;
-        captchaCtrl.clear();
-        // The connection category on the bill decides the tariff and whether the subsidy applies.
-        final found = connectionCategoryFrom(res.category);
-        if (found != null) {
-          category = found;
-          s.prefs.category = found == 'agricultural' ? s.prefs.category : tariffCategoryOf(found);
-          s.savePrefs();
-          metaParts.insert(0, '${connectionLabel(found)} connection');
-        }
-        uscMonths = res.history;
-        uscMeta = metaParts.join(' · ');
-        uscEbillUrl = res.ebillUrl;
-        syncedUscNo = clean;
-        syncedUscDiscom = s.discom.name;
-        if (res.avgMonthlyUnits > 0) {
-          units.text = res.avgMonthlyUnits.round().toString();
-          final estBill = _num(tariffOverride) > 0
-              ? res.avgMonthlyUnits * _num(tariffOverride)
-              : s.tariffCat.bill(res.avgMonthlyUnits);
-          bill.text = estBill.round().toString();
-        } else if (res.avgMonthlyBill > 0) {
-          bill.text = res.avgMonthlyBill.round().toString();
-        }
-        if (res.consumerName.isNotEmpty) name.text = res.consumerName;
-        if (res.address.isNotEmpty) address.text = res.address;
-        final verifiedCount = res.history.where((m) => m.verified).length;
-        uscMsg = 'Synced ${res.history.isNotEmpty ? '${res.history.length} months' : 'live bill'}'
-            '${verifiedCount > 0 ? ' ($verifiedCount verified)' : ''} · '
-            'Avg ${res.avgMonthlyUnits.round()} kWh/mo'
-            '${res.consumerName.isNotEmpty ? ' · ${res.consumerName}' : ''}';
-      });
-      s.addUscHistory(UscHistoryItem(
-        usc: clean,
-        stateId: s.prefs.stateId,
-        discomName: s.discom.name,
-        consumerName: res.consumerName,
-        avgMonthlyUnits: res.avgMonthlyUnits,
-        savedAt: DateTime.now().millisecondsSinceEpoch,
-        mobile: cleanMobile.length == 10 ? cleanMobile : '',
-      ));
-    } else {
-      setState(() {
-        fetchingUsc = false;
-        uscErr = true;
-        uscCaptcha = res.captchaChallenge;
-        uscMeta = '';
-        uscEbillUrl = '';
-        uscMsg = res.error ?? res.message ?? 'Could not fetch bill.';
-      });
-    }
+    toast(context, 'Used ${r.billedCount} months of ${r.discom.code} bills: ${avgU.round()} kWh/mo');
   }
 
   Future<void> _syncLiveTariff() async {
@@ -489,11 +374,6 @@ class _EstimatorPageState extends State<EstimatorPage> {
       monthlyYield: yieldM,
     );
     await showQuotationSheet(context, s, q);
-  }
-
-  Future<void> _open(String url) async {
-    if (url.isEmpty) return;
-    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   void _load(SavedRecord r) {
@@ -935,7 +815,6 @@ class _EstimatorPageState extends State<EstimatorPage> {
     final plan = s.tariffCat;
     final u = _monthlyUnits;
     final quick = u > 0 ? _options(u)[SysType.onGrid] : null;
-    final book = s.book;
     final activeRate = _activeRate(u);
     final estBill = u > 0 ? (_num(tariffOverride) > 0 ? u * _num(tariffOverride) : plan.bill(u)) : 0.0;
     final effAvgRate = u > 0 ? (estBill / u) : activeRate;
@@ -957,6 +836,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             } else if (id == 'units' && mode == 'bill' && u > 0) {
               units.text = u.round().toString();
             }
+            _showUscAgain(id);
             mode = id;
           });
         },
@@ -1108,261 +988,8 @@ class _EstimatorPageState extends State<EstimatorPage> {
               ),
             ),
 
-          // Mode 3: Inline Live 4-State USC / DISCOM Bill Fetch (100% preserved working USC logic)
-          if (mode == 'usc')
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: C.card2,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: C.line),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(Icons.electric_meter_outlined, color: C.sky, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${s.st.name('en')} · ${s.discom.name} Live Bill Fetch',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 10),
-                if (book != null) ...[
-                  Row(children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('est_st_${s.prefs.stateId}'),
-                        initialValue: s.prefs.stateId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'State', isDense: true),
-                        items: [for (final x in book.states) DropdownMenuItem(value: x.id, child: Text(x.name('en'), overflow: TextOverflow.ellipsis))],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          s.chooseState(v);
-                          s.savePrefs();
-                          setState(() {
-                            uscCaptcha = null;
-                            uscNeedsMobile = false;
-                            uscMsg = '';
-                            uscMeta = '';
-                            uscEbillUrl = '';
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('est_dc_${s.prefs.stateId}_${s.prefs.discomId}'),
-                        initialValue: s.discom.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'DISCOM', isDense: true),
-                        items: [for (final d in s.st.discoms) DropdownMenuItem(value: d.id, child: Text(d.name, overflow: TextOverflow.ellipsis))],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          s.prefs.discomId = v;
-                          s.savePrefs();
-                          setState(() {
-                            uscCaptcha = null;
-                            uscNeedsMobile = false;
-                            uscMsg = '';
-                            uscMeta = '';
-                            uscEbillUrl = '';
-                          });
-                        },
-                      ),
-                    ),
-                  ]),
-                  const SizedBox(height: 10),
-                ],
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: uscCtrl,
-                      onChanged: (_) {
-                        // a mobile number belongs to one USC: do not carry it over to another
-                        if (uscMobileCtrl.text.isNotEmpty && normalizeUsc(uscCtrl.text) != mobileForUsc) {
-                          setState(() { uscMobileCtrl.clear(); uscNeedsMobile = false; });
-                        }
-                      },
-                      onSubmitted: (_) => _fetchUsc(),
-                      decoration: const InputDecoration(labelText: 'USC / Service Number', hintText: 'e.g. 102938475', isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: fetchingUsc ? null : () => _fetchUsc(),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      backgroundColor: C.orange,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text(fetchingUsc ? '...' : 'Fetch', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  ),
-                ]),
-                if (uscCaptcha != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: C.chipBlue,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: C.blue.withValues(alpha: .4)),
-                    ),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Icon(Icons.verified_user_outlined, color: C.blue, size: 17),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '${uscCaptcha!.provider} Portal Security Check',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: uscRefreshingCaptcha ? null : _refreshCaptcha,
-                          icon: const Icon(Icons.refresh, size: 15),
-                          label: Text(uscRefreshingCaptcha ? 'Loading...' : 'New Code', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                        ),
-                      ]),
-                      if (uscCaptcha!.imageBytes != null) ...[
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: C.line),
-                          ),
-                          child: Image.memory(uscCaptcha!.imageBytes!, height: 46, fit: BoxFit.contain),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Expanded(
-                          child: TextField(
-                            controller: captchaCtrl,
-                            onSubmitted: (_) => _fetchUsc(withCaptcha: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Security Code',
-                              hintText: 'Type code shown above',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: fetchingUsc ? null : () => _fetchUsc(withCaptcha: true),
-                          style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: C.green),
-                          child: Text(fetchingUsc ? '...' : 'Verify', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        ),
-                      ]),
-                    ]),
-                  ),
-                ],
-                if (uscNeedsMobile || s.discom.id == 'apspdcl') ...[
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    Expanded(
-                      child: TextField(
-                        controller: uscMobileCtrl,
-                        keyboardType: TextInputType.phone,
-                        maxLength: 10,
-                        decoration: InputDecoration(
-                          labelText: uscNeedsMobile ? 'Linked 10-Digit Mobile (Required)' : 'Linked 10-Digit Mobile (Optional for APSPDCL)',
-                          hintText: '10-digit mobile linked to USC',
-                          counterText: '',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    if (uscNeedsMobile) ...[
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: fetchingUsc ? null : () => _fetchUsc(),
-                        style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: C.orange),
-                        child: const Text('Submit', style: TextStyle(fontWeight: FontWeight.w800)),
-                      ),
-                    ],
-                  ]),
-                ],
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _open(s.discom.url),
-                    icon: const Icon(Icons.open_in_new, size: 14),
-                    label: Text('Open ${s.discom.name}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => setState(() => uscPasteOpen = !uscPasteOpen),
-                    icon: const Icon(Icons.content_paste_go_outlined, size: 14),
-                    label: Text(uscPasteOpen ? 'Hide Paste' : 'Paste Bills', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                  ),
-                  if (uscEbillUrl.isNotEmpty)
-                    OutlinedButton.icon(
-                      onPressed: () => _open(uscEbillUrl),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 14),
-                      label: const Text('Official e-Bill', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                    ),
-                ]),
-                if (uscPasteOpen) ...[
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: uscPasteCtrl,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Paste portal bill rows (Month  Units  Amount)',
-                      hintText: 'Nov 2025  360  2480\nDec 2025  310  2090',
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  FilledButton(
-                    onPressed: _applyPastedBills,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44), backgroundColor: C.blue),
-                    child: const Text('Apply Pasted Monthly Units', style: TextStyle(fontWeight: FontWeight.w800)),
-                  ),
-                ],
-                if (uscMsg.isNotEmpty)
-                  _note(
-                    uscErr ? Icons.info_outline : (uscCaptcha != null || uscNeedsMobile ? Icons.verified_user_outlined : Icons.check_circle_outline),
-                    uscErr ? C.amber : (uscCaptcha != null || uscNeedsMobile ? C.blue : C.green),
-                    uscMeta.isNotEmpty && !uscErr ? '$uscMsg\n$uscMeta' : uscMsg,
-                  ),
-                if (uscMonths.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 58,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        for (final m in uscMonths.take(12))
-                          Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: m.verified ? C.green.withValues(alpha: .08) : C.card,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: m.verified ? C.green.withValues(alpha: .45) : C.line),
-                            ),
-                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              Text(m.month, style: TextStyle(color: C.mute, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                              Text('${m.units.round()} U', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                            ]),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ]),
-            ),
+          // Mode 3: USC number lookup with the 12-month history, ledger and paste-from-portal
+          if (mode == 'usc') UscSection(link: _uscLink, source: widget.uscSource, onApply: _applyUscRecord),
 
           // Verified USC Status Banner (when on Units/Bill tab after a USC sync)
           if (mode != 'usc' && hasSyncedUsc) ...[
@@ -1390,7 +1017,10 @@ class _EstimatorPageState extends State<EstimatorPage> {
                   ]),
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     GestureDetector(
-                      onTap: () => setState(() => mode = 'usc'),
+                      onTap: () => setState(() {
+                        _showUscAgain('usc');
+                        mode = 'usc';
+                      }),
                       child: Text('View DISCOM Bills', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800, fontSize: 11.5)),
                     ),
                     const SizedBox(width: 10),
@@ -1398,10 +1028,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
                       onTap: () => setState(() {
                         syncedUscNo = '';
                         syncedUscDiscom = '';
-                        uscMonths = [];
-                        uscMsg = '';
-                        uscMeta = '';
-                        uscEbillUrl = '';
+                        _lastUsc = null;
                       }),
                       child: Text('Clear USC', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 11.5)),
                     ),
@@ -1881,150 +1508,19 @@ class _EstimatorPageState extends State<EstimatorPage> {
       ),
       _gap(12),
 
-      // ========== USC HISTORY CARD: only in the Estimator, only while "USC Number" is selected ==========
+      // ========== USC HISTORY: saved lookups, only while "USC Number" is selected ==========
       if (mode == 'usc') ...[
-      Panel(
-        radius: 26,
-        padding: const EdgeInsets.all(18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: C.chipBlue, shape: BoxShape.circle),
-              child: Icon(Icons.history, color: C.sky, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Text('USC History', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: C.chipGreen,
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: C.green.withValues(alpha: .35)),
-                    ),
-                    child: Text('${s.uscHistory.length} Saved', style: TextStyle(color: C.green, fontWeight: FontWeight.w800, fontSize: 10.5)),
-                  ),
-                ]),
-                Text('Saved lookups for 1-click re-runs or quick estimates', style: TextStyle(color: C.mute, fontSize: 11.5)),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          if (s.uscHistory.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: C.card2,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: C.line),
-              ),
-              child: Column(children: [
-                Text('No USC lookups recorded yet.', style: TextStyle(color: C.text, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                const SizedBox(height: 3),
-                Text(
-                  'Fetch any account in the USC Number tab above to save it here for 1-click re-runs.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: C.mute, fontSize: 11),
-                ),
-              ]),
-            )
-          else
-            for (final h in s.uscHistory.take(6))
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: C.card2,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: C.line),
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    Text('USC #${h.usc}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: C.amber.withValues(alpha: .16), borderRadius: BorderRadius.circular(6)),
-                      child: Text(h.discomName, style: TextStyle(color: C.orange, fontWeight: FontWeight.w800, fontSize: 10)),
-                    ),
-                  ]),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${h.consumerName.isNotEmpty ? '${h.consumerName} · ' : ''}Avg ${h.avgMonthlyUnits.round()} kWh/mo${h.mobile.length == 10 ? ' · Mobile ${h.mobile.substring(0, 2)}xxxxxx${h.mobile.substring(8)}' : ''}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: C.mute, fontSize: 11.5),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () {
-                          if (h.stateId.isNotEmpty && book != null && book.states.any((st) => st.id == h.stateId)) {
-                            s.chooseState(h.stateId);
-                            s.savePrefs();
-                          }
-                          setState(() {
-                            mode = 'usc';
-                            uscCtrl.text = h.usc;
-                            uscMobileCtrl.text = h.mobile;
-                            mobileForUsc = normalizeUsc(h.usc);
-                            uscNeedsMobile = false;
-                            uscCaptcha = null;
-                          });
-                          _fetchUsc();
-                        },
-                        icon: const Icon(Icons.play_arrow_rounded, size: 15),
-                        label: const Text('Re-Run Fetch', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: C.orange,
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          setState(() {
-                            uscCtrl.text = h.usc;
-                            uscMobileCtrl.text = h.mobile;
-                            mobileForUsc = normalizeUsc(h.usc);
-                            phone.text = h.mobile;
-                            syncedUscNo = h.usc;
-                            syncedUscDiscom = h.discomName;
-                            if (h.avgMonthlyUnits > 0) {
-                              mode = 'units';
-                              units.text = h.avgMonthlyUnits.round().toString();
-                            }
-                            if (h.consumerName.isNotEmpty) name.text = h.consumerName;
-                          });
-                          toast(context, 'Loaded USC #${h.usc} (${h.avgMonthlyUnits.round()} kWh/mo)');
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: C.sky,
-                          backgroundColor: C.chipBlue,
-                          side: BorderSide(color: C.sky.withValues(alpha: .35)),
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        ),
-                        child: const Text('Use Units', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
-                      ),
-                    ),
-                  ]),
-                ]),
-              ),
-        ]),
-      ),
-      _gap(12),
+        UscHistory(
+          link: _uscLink,
+          onOpen: (req) {
+            _uscLink.load.value = req;
+            if (!req.refetch) {
+              // Load in Audit: show the saved months again.
+              setState(() => mode = 'usc');
+            }
+          },
+        ),
+        _gap(12),
       ],
 
       // ========== COLLAPSIBLE CUSTOMER DETAILS (for Save & PDF) ==========
