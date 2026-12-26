@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -139,6 +138,7 @@ void main() {
     expect(find.textContaining('Only 1 of 12'), findsNothing);
     await _shot(t, 'usc-tg-12-months');
     await t.ensureVisible(find.textContaining('Synced ('));
+    await t.pump();
     await t.tap(find.textContaining('Synced ('));
     await t.pump();
     expect(applied, isNotNull);
@@ -181,6 +181,7 @@ void main() {
     ].join('\n');
     await t.enterText(find.byType(TextField).last, rows);
     await t.ensureVisible(find.text('Use pasted bills'));
+    await t.pump();
     await t.tap(find.text('Use pasted bills'));
     await t.pump();
     expect(find.text('12-Mo Verified Avg Units'), findsOneWidget);
@@ -189,6 +190,7 @@ void main() {
     expect(find.textContaining('shows only the latest bill'), findsNothing);
     await _shot(t, 'usc-apepdcl-after-paste');
     await t.ensureVisible(find.textContaining('Synced ('));
+    await t.pump();
     await t.tap(find.textContaining('Synced ('));
     await t.pump();
     expect(applied!.billedCount, 12);
@@ -234,12 +236,14 @@ void main() {
     await t.enterText(_uscField, '110420138');
     await t.pump();
     await t.ensureVisible(find.text('Fetch Govt Bill'));
+    await t.pump();
     await t.tap(find.text('Fetch Govt Bill'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('12-Mo Verified Avg Units'), findsOneWidget);
     await _shot(t, 'usc-estimator-fetched');
     await t.ensureVisible(find.textContaining('Synced ('));
+    await t.pump();
     await t.tap(find.textContaining('Synced ('));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
