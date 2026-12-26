@@ -94,6 +94,16 @@ UscRecord _latestOnly(String usc, UscDiscom d) => UscRecord(
       sourceLabel: 'APEPDCL Live',
     );
 
+/// Presses the button that holds [label], without depending on where the page is scrolled to.
+Future<void> _press(WidgetTester t, Finder label) async {
+  final button = find.ancestor(of: label, matching: find.byWidgetPredicate((w) => w is FilledButton));
+  final onPressed = t.widget<FilledButton>(button.first).onPressed;
+  expect(onPressed, isNotNull);
+  onPressed!();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+}
+
 Finder get _uscField => find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Enter USC number');
 
 Widget _shell(Widget child) => RepaintBoundary(
@@ -137,10 +147,7 @@ void main() {
     expect(find.textContaining('shows only the latest bill'), findsNothing);
     expect(find.textContaining('Only 1 of 12'), findsNothing);
     await _shot(t, 'usc-tg-12-months');
-    await t.ensureVisible(find.textContaining('Synced ('));
-    await t.pump();
-    await t.tap(find.textContaining('Synced ('));
-    await t.pump();
+    await _press(t, find.textContaining('Synced ('));
     expect(applied, isNotNull);
     expect(applied!.billedCount, 12);
     expect(applied!.avgUnits, closeTo(255, 1e-9));
@@ -180,19 +187,13 @@ void main() {
       for (var i = 0; i < 11; i++) '${_names[(i + 11) % 12].toUpperCase()}-${i == 0 ? 2025 : 2026} | ${200 + i * 10} | ${1200 + i * 50}.00',
     ].join('\n');
     await t.enterText(find.byType(TextField).last, rows);
-    await t.ensureVisible(find.text('Use pasted bills'));
-    await t.pump();
-    await t.tap(find.text('Use pasted bills'));
-    await t.pump();
+    await _press(t, find.text('Use pasted bills'));
     expect(find.text('12-Mo Verified Avg Units'), findsOneWidget);
     expect(find.text('1/12 Portal Verified'), findsOneWidget);
     expect(find.text('11 Pasted'), findsOneWidget);
     expect(find.textContaining('shows only the latest bill'), findsNothing);
     await _shot(t, 'usc-apepdcl-after-paste');
-    await t.ensureVisible(find.textContaining('Synced ('));
-    await t.pump();
-    await t.tap(find.textContaining('Synced ('));
-    await t.pump();
+    await _press(t, find.textContaining('Synced ('));
     expect(applied!.billedCount, 12);
     expect(applied!.fetchedMonths, 1);
     expect(applied!.pastedMonths, 11);
@@ -242,16 +243,15 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('12-Mo Verified Avg Units'), findsOneWidget);
     await _shot(t, 'usc-estimator-fetched');
-    await t.ensureVisible(find.textContaining('Synced ('));
-    await t.pump();
-    await t.tap(find.textContaining('Synced ('));
-    await t.pump();
+    await _press(t, find.textContaining('Synced ('));
     await t.pump(const Duration(milliseconds: 300));
     // Back on the Units tab with the 12-month average filled in, from the DISCOM.
     expect(find.widgetWithText(TextField, '255'), findsOneWidget);
     expect(find.text('kWh (Govt DISCOM)'), findsOneWidget);
     expect(s.discom.id, 'tgspdcl');
     // Opening USC Number again shows the same record, not an empty form.
+    await t.ensureVisible(find.text('USC Number'));
+    await t.pump();
     await t.tap(find.text('USC Number'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
