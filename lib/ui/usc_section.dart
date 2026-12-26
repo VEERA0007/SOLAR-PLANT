@@ -344,7 +344,7 @@ class _UscSectionState extends State<UscSection> {
         Text.rich(TextSpan(style: TextStyle(fontSize: 13, color: C.mute, height: 1.4), children: [
           WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.check, size: 15, color: C.green)),
           TextSpan(text: ' Valid USC format', style: TextStyle(color: C.green, fontWeight: FontWeight.w800)),
-          TextSpan(text: ' · ${cleanUscNumber(usc.text).length}-digit USC No matched ${_d.region.label} (${_d.code}) · USC Number (Unique Service 8-12 digits)'),
+          TextSpan(text: ' · ${cleanUscNumber(usc.text).length}-digit USC No matched ${_d.region.label} (${_d.code}) · USC Number (Unique Service No.)'),
         ])),
       ],
       if (error != null) ...[
@@ -366,7 +366,13 @@ class _UscSectionState extends State<UscSection> {
       ),
       if (showPaste) _pasteBox(),
       const SizedBox(height: 10),
-      _infoBox(Icons.receipt_long_outlined, C.green, 'Monthly units & bills are synced automatically from official government DISCOM portals.'),
+      _infoBox(
+        Icons.receipt_long_outlined,
+        _d.coverage == UscCoverage.twelveMonths ? C.green : C.amber,
+        _d.coverage == UscCoverage.twelveMonths
+            ? 'Monthly units & bills are synced automatically from the official ${_d.code} portal.'
+            : '${_d.code} gives the latest bill when you tap Fetch. For the earlier months, paste the history from the official portal.',
+      ),
       if (r != null) ..._resultBlocks(r),
     ]);
   }
