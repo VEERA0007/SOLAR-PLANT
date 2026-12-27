@@ -96,6 +96,9 @@ class UscBillResult {
   final String? message;
   final String? sourceLabel;
 
+  /// True when the portal gave a rupee amount only and the units were worked out from it.
+  final bool unitsEstimated;
+
   const UscBillResult({
     required this.ok,
     required this.usc,
@@ -116,6 +119,7 @@ class UscBillResult {
     this.error,
     this.message,
     this.sourceLabel,
+    this.unitsEstimated = false,
   });
 
   bool get needsCaptcha => verificationStep == 'captcha_required' && captchaChallenge != null;
@@ -905,6 +909,7 @@ class BackendService {
         final addr = _str(dlData['ADDRESS'] ?? dlData['CUSTOMERADD']);
         final billDate = _str(dlData['BLDT'] ?? dlData['CTPRESENTDT']);
         final loadKw = _optDouble(dlData['CTLOAD']);
+        final catText = _str(dlData['CTCATDESC'] ?? dlData['CATDESC'] ?? dlData['CATEGORY'] ?? dlData['CTCATEGORY']);
         final phaseNum = _toDouble(dlData['CTMTRPHASE']).round();
         final phase = phaseNum == 3 ? 'three_phase' : (phaseNum == 1 ? 'single_phase' : '');
 
@@ -931,6 +936,7 @@ class BackendService {
             avgMonthlyBill: avgBill,
             contractedLoadKw: (loadKw != null && loadKw > 0) ? loadKw : null,
             phaseType: phase,
+            category: catText,
             billDate: billDate,
             ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
             history: history,
@@ -1055,6 +1061,7 @@ class BackendService {
                 : const [],
             verificationStep: 'none',
             sourceLabel: 'TGSPDCL Pay Gateway',
+            unitsEstimated: true,
           );
         }
         return UscBillResult(
@@ -1116,7 +1123,11 @@ class BackendService {
           final demand = _toDouble(d['currentMonthDemand']);
           final totalAmt = _toDouble(d['billTotalAmount']);
           final billAmt = demand > 0 ? demand : totalAmt;
-          final estUnits = billAmt > 0 ? _estimateTelanganaUnits(billAmt) : 0.0;
+          // If the gateway reports the billed units, those are used. Otherwise they are worked out from the amount.
+          final reportedUnits = _firstPositive(d, const ['units', 'billedUnits', 'unitsConsumed', 'consumption', 'kwh']);
+          final estUnits = reportedUnits > 0 ? reportedUnits : (billAmt > 0 ? _estimateTelanganaUnits(billAmt) : 0.0);
+          final loadKw = _firstPositive(d, const ['load', 'contractedLoad', 'sanctionedLoad', 'connectedLoad', 'ctload']);
+          final catText = _str(d['category'] ?? d['catdesc'] ?? d['categoryDesc'] ?? d['servicetype']);
           final billDate = _str(d['billDate']);
           final addrParts = [_str(d['area']), _str(d['secname']), _str(d['circleCode'])]
               .where((e) => e.isNotEmpty)
@@ -1130,6 +1141,8 @@ class BackendService {
             address: addrParts,
             avgMonthlyUnits: estUnits,
             avgMonthlyBill: billAmt,
+            contractedLoadKw: loadKw > 0 ? loadKw : null,
+            category: catText,
             billDate: billDate,
             ebillUrl: 'https://vas.easebuzz.in/TGNPDCL/Billpay',
             history: (estUnits > 0 || billAmt > 0)
@@ -1137,6 +1150,7 @@ class BackendService {
                 : const [],
             verificationStep: 'none',
             sourceLabel: 'TGNPDCL Pay Gateway',
+            unitsEstimated: reportedUnits <= 0,
           );
         }
       }
@@ -1463,6 +1477,15 @@ class BackendService {
     if (v is String) {
       final p = double.tryParse(v.replaceAll(',', '').trim());
       return (p != null && p.isFinite) ? p : 0;
+    }
+    return 0;
+  }
+
+  /// The first of [keys] whose value in [m] is a number above 0, else 0.
+  static double _firstPositive(Map<String, dynamic> m, List<String> keys) {
+    for (final k in keys) {
+      final v = _toDouble(m[k]);
+      if (v > 0) return v;
     }
     return 0;
   }

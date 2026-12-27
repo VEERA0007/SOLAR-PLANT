@@ -52,6 +52,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
   String syncedUscNo = '';
   String syncedUscDiscom = '';
   final UscLink _uscLink = UscLink();
+  final GlobalKey _uscKey = GlobalKey(); // the USC lookup, so History can scroll back up to it
   UscRecord? _lastUsc; // the record last used for the estimate, shown again when USC Number is reopened
 
   final units = TextEditingController(text: '400');
@@ -263,7 +264,12 @@ class _EstimatorPageState extends State<EstimatorPage> {
   void _showUscAgain(String id) {
     final last = _lastUsc;
     if (id == 'usc' && mode != 'usc' && last != null && _uscLink.load.value == null) {
-      _uscLink.load.value = UscLoad(last);
+      // The saved lookup has every month. The record used for the estimate may hold only the months that were picked.
+      var full = last;
+      for (final x in _uscLink.saved.value) {
+        if (x.usc == last.usc && x.discom.code == last.discom.code) full = x;
+      }
+      _uscLink.load.value = UscLoad(full);
     }
   }
 
@@ -989,7 +995,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             ),
 
           // Mode 3: USC number lookup with the 12-month history, ledger and paste-from-portal
-          if (mode == 'usc') UscSection(link: _uscLink, source: widget.uscSource, onApply: _applyUscRecord),
+          if (mode == 'usc') UscSection(key: _uscKey, link: _uscLink, source: widget.uscSource, onApply: _applyUscRecord),
 
           // Verified USC Status Banner (when on Units/Bill tab after a USC sync)
           if (mode != 'usc' && hasSyncedUsc) ...[
@@ -1514,10 +1520,14 @@ class _EstimatorPageState extends State<EstimatorPage> {
           link: _uscLink,
           onOpen: (req) {
             _uscLink.load.value = req;
-            if (!req.refetch) {
-              // Load in Audit: show the saved months again.
-              setState(() => mode = 'usc');
-            }
+            // Picking a saved number shows its lookup again, so the page goes back up to it.
+            setState(() => mode = 'usc');
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final c = _uscKey.currentContext;
+              if (c != null && c.mounted) {
+                Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+              }
+            });
           },
         ),
         _gap(12),

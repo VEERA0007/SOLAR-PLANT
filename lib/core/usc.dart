@@ -34,6 +34,26 @@ enum UscCoverage {
   loginOnly,
 }
 
+/// The supply class of a connection. Houses and shops are LT (low tension). Factories and big loads
+/// are HT (high tension). The DISCOM portals keep a separate bill page for each.
+enum UscConnection {
+  lt('LT', 'Low Tension'),
+  ht('HT', 'High Tension');
+
+  final String code;
+  final String label;
+  const UscConnection(this.code, this.label);
+}
+
+/// LT or HT from the words a bill or portal uses ("LT-I Domestic", "HT-I Industry", "EHT").
+/// Null when the text says neither.
+UscConnection? connectionTypeFrom(String text) {
+  final t = text.toUpperCase();
+  if (RegExp(r'\bE?HT\b|HIGH\s*TENSION').hasMatch(t)) return UscConnection.ht;
+  if (RegExp(r'\bLT\b|LOW\s*TENSION').hasMatch(t)) return UscConnection.lt;
+  return null;
+}
+
 /// One distribution company (DISCOM) inside a state.
 class UscDiscom {
   final String code;
@@ -52,6 +72,17 @@ class UscDiscom {
 
   /// Plain steps to copy the 12-month history from [portalUrl].
   final String historySteps;
+
+  /// Official page for HT (high tension) bills. Empty when the DISCOM has no separate page we know of.
+  final String htPortalUrl;
+
+  /// Plain steps to copy the history of an HT connection.
+  final String htSteps;
+
+  /// A second official page that can show older bills, and the words for its button. Empty when none.
+  final String altPortalUrl;
+  final String altPortalLabel;
+
   const UscDiscom(
     this.code,
     this.name,
@@ -60,7 +91,17 @@ class UscDiscom {
     this.coverage = UscCoverage.loginOnly,
     this.portalUrl = '',
     this.historySteps = '',
+    this.htPortalUrl = '',
+    this.htSteps = '',
+    this.altPortalUrl = '',
+    this.altPortalLabel = '',
   });
+
+  /// The page to open for [c]: the HT page for an HT connection when there is one, else the main page.
+  String portalFor(UscConnection c) => c == UscConnection.ht && htPortalUrl.isNotEmpty ? htPortalUrl : portalUrl;
+
+  /// The steps to copy the history of a connection of class [c].
+  String stepsFor(UscConnection c) => c == UscConnection.ht && htSteps.isNotEmpty ? htSteps : historySteps;
 }
 
 /// DISCOMs offered for the lookup.
@@ -69,13 +110,21 @@ const kDiscoms = <UscDiscom>[
       usclengths: [9, 10, 11, 12],
       coverage: UscCoverage.twelveMonths,
       portalUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
-      historySteps: 'Open the TGSPDCL consumer page, enter your USC and the captcha, and open Bill History.'),
+      historySteps: 'Open the TGSPDCL consumer page, enter your USC and the captcha, and open Bill History.',
+      htPortalUrl: 'https://webportal.tgsouthernpower.org/TGSPDCL/HTBILL/htconsumerht.jsp',
+      htSteps:
+          'Open the TGSPDCL HT bill enquiry page and enter your HT service number as printed on the bill: the area code, a space, then the service number (for example 1234 56789). Copy the bill rows and paste them here.'),
   UscDiscom('TGNPDCL', 'Northern Power Distribution (Warangal / Karimnagar area)', UscRegion.telangana,
       usclengths: [8],
       coverage: UscCoverage.latestOnly,
       portalUrl: 'https://tgnpdcl.com/Menu/KnowYourBillLT',
       historySteps:
-          'Open TGNPDCL Know Your Bill, enter your USC and open Bill History. Copy the month, units and bill rows and paste them here.'),
+          'Open TGNPDCL Know Your Bill, enter your USC and open Bill History. Copy the month, units and bill rows and paste them here. If that page shows one month only, open the EBS page and tap "To know Consumer Bills History".',
+      htPortalUrl: 'https://tgnpdcl.com/Menu/KnowYourBillHT',
+      htSteps:
+          'Open TGNPDCL Know Your Bill, then HT Bill History. Enter your HT service number, copy the month, units and bill rows and paste them here.',
+      altPortalUrl: 'https://services.tgnpdcl.com/EBS/',
+      altPortalLabel: 'TGNPDCL EBS'),
   UscDiscom('APSPDCL', 'Southern Power Distribution (Andhra Pradesh)', UscRegion.andhra,
       coverage: UscCoverage.latestOnly,
       portalUrl: 'https://www.apspdcl.in/ConsumerDashboard/serviceDetails.jsp',
@@ -123,9 +172,16 @@ UscDiscom? discomByCode(String? code) {
 }
 
 /// USC numbers are digits only. Spaces are ignored. The length rule is confirmed per DISCOM, else 8 to 16.
-String? validateUsc(String raw, {UscDiscom? discom}) {
+/// An HT service number can carry an area code and letters (for example "1234 56789"), so for [connection] HT
+/// only the characters and a loose length are checked.
+String? validateUsc(String raw, {UscDiscom? discom, UscConnection connection = UscConnection.lt}) {
   final v = cleanUscNumber(raw);
-  if (v.isEmpty) return 'Enter the USC number';
+  if (v.isEmpty) return connection == UscConnection.ht ? 'Enter the HT service number' : 'Enter the USC number';
+  if (connection == UscConnection.ht) {
+    if (!RegExp(r'^[A-Za-z0-9/\-]+$').hasMatch(v)) return 'HT service number has letters, digits and "-" only';
+    if (v.length < 4 || v.length > 20) return 'HT service number is 4 to 20 characters';
+    return null;
+  }
   if (!RegExp(r'^\d+$').hasMatch(v)) return 'USC number has digits only';
   if (discom != null && discom.usclengths.isNotEmpty) {
     if (!discom.usclengths.contains(v.length)) {
@@ -146,6 +202,11 @@ List<UscDiscom> detectDiscoms(String raw) {
 }
 
 String cleanUscNumber(String raw) => raw.replaceAll(RegExp(r'\s'), '');
+
+/// The number as it is sent to the portal. An LT number has no spaces. An HT service number keeps one space
+/// between its area code and number, as the bill prints it.
+String cleanServiceNumber(String raw, UscConnection connection) =>
+    connection == UscConnection.ht ? raw.trim().replaceAll(RegExp(r'\s+'), ' ') : cleanUscNumber(raw);
 
 /// One billing month as returned by the portal.
 class UscMonth {
@@ -313,6 +374,15 @@ class UscRecord {
   /// The connection category as the portal words it ("Domestic", "Commercial", ...). Empty when unknown.
   final String category;
 
+  /// LT or HT. The portal's own category wins over what was chosen when it says which.
+  final UscConnection connection;
+
+  /// Contracted (sanctioned) load in kW. Null when the portal did not give it.
+  final double? loadKw;
+
+  /// 'single_phase', 'three_phase' or empty.
+  final String phase;
+
   const UscRecord({
     required this.usc,
     required this.discom,
@@ -324,7 +394,27 @@ class UscRecord {
     this.sourceLabel = '',
     this.unitsEstimated = false,
     this.category = '',
+    this.connection = UscConnection.lt,
+    this.loadKw,
+    this.phase = '',
   });
+
+  /// This record with other [months] and, when given, another fetch time. Everything else is kept.
+  UscRecord copyWith({List<UscMonth>? months, DateTime? fetchedAt}) => UscRecord(
+        usc: usc,
+        discom: discom,
+        consumerName: consumerName,
+        address: address,
+        fetchedAt: fetchedAt ?? this.fetchedAt,
+        months: months ?? this.months,
+        bill: bill,
+        sourceLabel: sourceLabel,
+        unitsEstimated: unitsEstimated,
+        category: category,
+        connection: connection,
+        loadKw: loadKw,
+        phase: phase,
+      );
 
   /// Months the app fetched from the portal itself (not pasted).
   int get fetchedMonths => months.where((m) => m.onPortal && !m.pasted).length;
@@ -352,22 +442,68 @@ class UscRecord {
       }
     }
     final keys = byKey.keys.toList()..sort();
-    return UscRecord(
-      usc: usc,
-      discom: discom,
-      consumerName: consumerName,
-      address: address,
-      fetchedAt: fetchedAt,
-      bill: bill,
-      sourceLabel: sourceLabel,
-      unitsEstimated: unitsEstimated,
-      category: category,
-      months: [for (final k in keys) byKey[k]!, ...others],
-    );
+    return copyWith(months: [for (final k in keys) byKey[k]!, ...others]);
   }
 
-  /// The most recent 12 months (oldest first). Missing months count as 0.
-  List<UscMonth> get last12 => months.length <= 12 ? months : months.sublist(months.length - 12);
+  /// This record plus the months of [older] that it does not have. Used when the same USC is looked up again,
+  /// so months fetched or pasted earlier are not lost. This lookup's figures win for a month both have.
+  /// Keeps the newest 24 months.
+  UscRecord withEarlierMonthsFrom(UscRecord older) {
+    final byKey = <int, UscMonth>{};
+    final unnamed = <UscMonth>[];
+    for (final m in older.months) {
+      final k = uscMonthKey(m.month);
+      if (k != null && m.onPortal) byKey[k] = m;
+    }
+    for (final m in months) {
+      final k = uscMonthKey(m.month);
+      if (k == null) {
+        unnamed.add(m);
+      } else if ((m.onPortal && (m.units > 0 || m.bill > 0)) || !byKey.containsKey(k)) {
+        byKey[k] = m;
+      }
+    }
+    final keys = byKey.keys.toList()..sort();
+    final kept = keys.length > 24 ? keys.sublist(keys.length - 24) : keys;
+    return copyWith(months: [for (final k in kept) byKey[k]!, ...unnamed]);
+  }
+
+  /// The past year: the 12 calendar months that end with the latest month on the record, oldest first.
+  /// A month with no figures is still a slot (onPortal false), so a gap shows up as a gap. When the month
+  /// names can't be read, the last 12 rows are used as they are.
+  List<UscMonth> get pastYear {
+    final named = <int, UscMonth>{};
+    final unnamed = <UscMonth>[];
+    for (final m in months) {
+      final k = uscMonthKey(m.month);
+      if (k == null) {
+        unnamed.add(m);
+      } else {
+        named[k] = m;
+      }
+    }
+    if (named.isEmpty) return unnamed.length <= 12 ? unnamed : unnamed.sublist(unnamed.length - 12);
+    var end = named.keys.first;
+    for (final k in named.keys) {
+      if (k > end) end = k;
+    }
+    return [
+      for (var k = end - 11; k <= end; k++) named[k] ?? UscMonth(month: uscKeyLabel(k), units: 0, bill: 0, onPortal: false),
+    ];
+  }
+
+  /// This record limited to the months [from] to [to] of the [pastYear] (0 is the oldest), for the averages
+  /// of a picked range. Months with no bill are left out.
+  UscRecord onlyRange(int from, int to) {
+    final year = pastYear;
+    if (year.isEmpty) return this;
+    final a = _clampInt(from, 0, year.length - 1);
+    final b = _clampInt(to, a, year.length - 1);
+    return copyWith(months: [for (var i = a; i <= b; i++) if (year[i].onPortal) year[i]]);
+  }
+
+  /// The months used for the averages: the [pastYear].
+  List<UscMonth> get last12 => pastYear;
 
   int get missingMonths => last12.where((m) => !m.onPortal).length;
 
@@ -403,6 +539,9 @@ class UscRecord {
         'source': sourceLabel,
         'unitsEstimated': unitsEstimated,
         'category': category,
+        'connection': connection.name,
+        if (loadKw != null) 'loadKw': loadKw,
+        'phase': phase,
       };
 
   /// Returns null when the saved data is damaged or its DISCOM is no longer known.
@@ -422,6 +561,9 @@ class UscRecord {
         sourceLabel: j['source'] as String? ?? '',
         unitsEstimated: j['unitsEstimated'] as bool? ?? false,
         category: j['category'] as String? ?? '',
+        connection: UscConnection.values.firstWhere((c) => c.name == j['connection'], orElse: () => UscConnection.lt),
+        loadKw: (j['loadKw'] as num?)?.toDouble(),
+        phase: j['phase'] as String? ?? '',
       );
     } catch (_) {
       return null;
@@ -455,12 +597,14 @@ abstract class UscSource {
   /// Throws [UscException] with a readable message when data can't be fetched.
   /// [captchaId] comes back from a captcha challenge; send it with the typed [captcha].
   /// [mobile] is the 10-digit number linked to the USC, for portals that ask for it.
+  /// [connection] says whether the number is an LT or an HT service.
   Future<UscRecord> fetch({
     required String usc,
     required UscDiscom discom,
     String? captcha,
     String? captchaId,
     String? mobile,
+    UscConnection connection = UscConnection.lt,
   });
 
   /// True when this DISCOM needs the user to type the captcha shown by the portal.
@@ -487,6 +631,7 @@ class UnconfiguredUscSource implements UscSource {
     String? captcha,
     String? captchaId,
     String? mobile,
+    UscConnection connection = UscConnection.lt,
   }) async {
     throw UscException('${discom.code} lookup is not connected yet. No bill data was shown.');
   }
@@ -612,6 +757,11 @@ int? uscMonthKey(String raw) {
   final h = _findMonth(raw.trim(), anchored: false);
   return h == null ? null : h.year * 12 + h.month;
 }
+
+/// "Nov 2025" for a month key made by [uscMonthKey].
+String uscKeyLabel(int key) => '${_monthShort[key % 12]} ${key ~/ 12}';
+
+int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
 
 /// Reads one pasted line: a month first, then units and bill as the first two numbers after it.
 UscMonth? _readBillLine(String line) {

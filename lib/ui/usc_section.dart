@@ -76,6 +76,14 @@ class _UscSectionState extends State<UscSection> {
   bool showLedger = true;
   bool showPaste = false;
   bool needMobile = false;
+
+  /// LT or HT. The portals keep separate bill pages for each.
+  UscConnection connection = UscConnection.lt;
+
+  /// The months picked in the Past Year Bill History, as positions in the 12-month year (0 is the oldest).
+  /// Null means the whole year.
+  int? selFrom;
+  int? selTo;
   String? pasteError;
   String? error;
   String? notice;
@@ -103,7 +111,30 @@ class _UscSectionState extends State<UscSection> {
     super.dispose();
   }
 
-  bool get _validUsc => validateUsc(usc.text, discom: discom) == null;
+  bool get _validUsc => validateUsc(usc.text, discom: discom, connection: connection) == null;
+
+  void _resetPick() {
+    selFrom = null;
+    selTo = null;
+  }
+
+  /// The picked range as (from, to) positions inside a year of [n] months.
+  (int, int) _picked(int n) {
+    if (n == 0) return (0, 0);
+    final a = selFrom ?? 0;
+    final b = selTo ?? n - 1;
+    final lo = a < 0 ? 0 : (a > n - 1 ? n - 1 : a);
+    final hi = b < lo ? lo : (b > n - 1 ? n - 1 : b);
+    return (lo, hi);
+  }
+
+  /// The saved lookup for this number, if there is one.
+  UscRecord? _savedFor(String number, UscDiscom d) {
+    for (final x in widget.link.saved.value) {
+      if (x.usc == number && x.discom.code == d.code) return x;
+    }
+    return null;
+  }
 
   UscRegion get _region => region;
 
@@ -118,9 +149,11 @@ class _UscSectionState extends State<UscSection> {
     setState(() {
       region = r.discom.region;
       discom = r.discom;
+      connection = r.connection;
       usc.text = r.usc;
       error = null;
       pasteError = null;
+      _resetPick();
       if (req.refetch) {
         result = null;
         captcha.clear();
@@ -134,6 +167,14 @@ class _UscSectionState extends State<UscSection> {
 
   /// Matches the typed number to a DISCOM by its confirmed length rule.
   void _onNumberChanged() {
+    if (connection == UscConnection.ht) {
+      // An HT service number has no fixed length, so it is not matched to a DISCOM by its length.
+      setState(() {
+        error = null;
+        notice = null;
+      });
+      return;
+    }
     final candidates = detectDiscoms(usc.text);
     setState(() {
       error = null;
@@ -165,7 +206,7 @@ class _UscSectionState extends State<UscSection> {
       setState(() => error = 'Choose a state and DISCOM first');
       return;
     }
-    final problem = validateUsc(usc.text, discom: d);
+    final problem = validateUsc(usc.text, discom: d, connection: connection);
     if (problem != null) {
       setState(() => error = problem);
       return;
@@ -183,22 +224,30 @@ class _UscSectionState extends State<UscSection> {
     });
     try {
       final r = await _source.fetch(
-        usc: cleanUscNumber(usc.text),
+        usc: cleanServiceNumber(usc.text, connection),
         discom: d,
         captcha: needsCaptcha && captchaId != null ? captcha.text.trim() : null,
         captchaId: needsCaptcha ? captchaId : null,
         mobile: _source.offersMobile(d) && mobile.text.trim().isNotEmpty ? mobile.text.trim() : null,
+        connection: connection,
       );
       if (!mounted) return;
+      // Months saved earlier for the same number are kept, so a new lookup only ever adds to the history.
+      final earlier = _savedFor(r.usc, d);
+      final rec = earlier == null ? r : r.withEarlierMonthsFrom(earlier);
+      final kept = rec.months.length - r.months.length;
       setState(() {
         busy = false;
-        result = r;
+        result = rec;
+        connection = rec.connection;
+        _resetPick();
         captchaId = null;
         captchaImage = null;
+        if (kept > 0) notice = 'Kept $kept earlier month${kept == 1 ? '' : 's'} you saved for this USC.';
         // Only the latest bill came back: open the paste box so the rest can be added.
-        if (r.billedCount < 12 && d.coverage != UscCoverage.twelveMonths) showPaste = true;
+        if (rec.billedCount < 12 && (d.coverage != UscCoverage.twelveMonths || rec.connection == UscConnection.ht)) showPaste = true;
       });
-      await _saveToHistory(r);
+      await _saveToHistory(rec);
     } on UscCaptchaRequired catch (e) {
       if (!mounted) return;
       setState(() {
@@ -221,6 +270,8 @@ class _UscSectionState extends State<UscSection> {
         busy = false;
         error = e.message;
         captcha.clear();
+        // An HT number is not on the public lookup. Open the paste box so the HT page rows can go in.
+        if (connection == UscConnection.ht) showPaste = true;
       });
     } catch (_) {
       if (!mounted) return;
@@ -237,12 +288,16 @@ class _UscSectionState extends State<UscSection> {
     await UscStore.save(next);
   }
 
-  Future<void> _openPortal(UscDiscom d) async {
-    final url = portalUrlFor(d);
+  Future<void> _openPortal(UscDiscom d, {UscConnection? connection}) async {
+    final url = portalUrlFor(d, connection: connection ?? this.connection);
     if (url == null) {
       toast(context, 'Portal link for ${d.code} is not set yet');
       return;
     }
+    await _openUrl(url);
+  }
+
+  Future<void> _openUrl(String url) async {
     try {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {
@@ -257,18 +312,21 @@ class _UscSectionState extends State<UscSection> {
       _interlink(),
       const SizedBox(height: 14),
       Row(children: [
-        const Expanded(child: Text('Unique Service Number (USC No.)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-        if (usc.text.isNotEmpty) uscPill(_validUsc ? 'USC Format Ready' : 'Check USC format', _validUsc ? C.sky : C.red),
+        Expanded(
+            child: Text(connection == UscConnection.ht ? 'HT Service Number' : 'Unique Service Number (USC No.)',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+        if (usc.text.isNotEmpty)
+          uscPill(_validUsc ? (connection == UscConnection.ht ? 'HT Number Ready' : 'USC Format Ready') : 'Check USC format', _validUsc ? C.sky : C.red),
       ]),
       const SizedBox(height: 10),
       LayoutBuilder(builder: (context, c) {
         final narrow = c.maxWidth < 300;
         final field = TextField(
           controller: usc,
-          keyboardType: TextInputType.number,
+          keyboardType: connection == UscConnection.ht ? TextInputType.text : TextInputType.number,
           onChanged: (_) => _onNumberChanged(),
           decoration: InputDecoration(
-            hintText: 'Enter USC number',
+            hintText: connection == UscConnection.ht ? 'Enter HT service number' : 'Enter USC number',
             isDense: true,
             prefixIcon: Icon(Icons.search, color: C.mute),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _validUsc ? C.green : C.line, width: 1.4)),
@@ -343,8 +401,13 @@ class _UscSectionState extends State<UscSection> {
         const SizedBox(height: 10),
         Text.rich(TextSpan(style: TextStyle(fontSize: 13, color: C.mute, height: 1.4), children: [
           WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.check, size: 15, color: C.green)),
-          TextSpan(text: ' Valid USC format', style: TextStyle(color: C.green, fontWeight: FontWeight.w800)),
-          TextSpan(text: ' · ${cleanUscNumber(usc.text).length}-digit USC No matched ${_d.region.label} (${_d.code}) · USC Number (Unique Service No.)'),
+          if (connection == UscConnection.ht) ...[
+            TextSpan(text: ' Valid HT service number', style: TextStyle(color: C.green, fontWeight: FontWeight.w800)),
+            TextSpan(text: ' · ${_d.region.label} (${_d.code}) · HT connection'),
+          ] else ...[
+            TextSpan(text: ' Valid USC format', style: TextStyle(color: C.green, fontWeight: FontWeight.w800)),
+            TextSpan(text: ' · ${cleanUscNumber(usc.text).length}-digit USC No matched ${_d.region.label} (${_d.code}) · USC Number (Unique Service No.)'),
+          ],
         ])),
       ],
       if (error != null) ...[
@@ -368,21 +431,20 @@ class _UscSectionState extends State<UscSection> {
       const SizedBox(height: 10),
       _infoBox(
         Icons.receipt_long_outlined,
-        _d.coverage == UscCoverage.twelveMonths ? C.green : C.amber,
-        _d.coverage == UscCoverage.twelveMonths
-            ? 'Monthly units & bills are synced automatically from the official ${_d.code} portal.'
-            : '${_d.code} gives the latest bill when you tap Fetch. For the earlier months, paste the history from the official portal.',
+        connection == UscConnection.ht || _d.coverage != UscCoverage.twelveMonths ? C.amber : C.green,
+        connection == UscConnection.ht
+            ? 'HT bills are on the ${_d.code} HT bill page. Tap Fetch to try the public lookup first. If the number is not found, open the HT page with the link above and paste the rows here.'
+            : _d.coverage == UscCoverage.twelveMonths
+                ? 'Monthly units & bills are synced automatically from the official ${_d.code} portal.'
+                : '${_d.code} gives the latest bill when you tap Fetch. For the earlier months, paste the history from the official portal.',
       ),
       if (r != null) ..._resultBlocks(r),
     ]);
   }
 
-  /// "4-State DISCOM Portal Interlink": state chips, 13-month range, DISCOM buttons.
+  /// "4-State DISCOM Portal Interlink": the past-year picker, state chips, DISCOM buttons and LT / HT.
   Widget _interlink() {
     final d = _d;
-    final now = DateTime.now();
-    final end = DateTime(now.year, now.month);
-    final start = DateTime(now.year, now.month - 12);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
@@ -394,33 +456,7 @@ class _UscSectionState extends State<UscSection> {
           uscPill('Auto-Detected: ${d.code}', C.green),
         ]),
         const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: C.amber.withValues(alpha: .08), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.amber.withValues(alpha: .35))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.schedule, color: C.amber, size: 18),
-              const SizedBox(width: 8),
-              Expanded(child: Text('13-Mo Range: ${_monthLabel(start)} to ${_monthLabel(end)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9A4A00)))),
-            ]),
-            const SizedBox(height: 8),
-            uscPill('12 Mo + Current (13 Mo)', C.orange, solid: true),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: Text('Searching End Month:', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800))),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.amber.withValues(alpha: .6))),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${_monthNames[now.month - 1]} ${now.year}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(width: 6),
-                  Icon(Icons.expand_more, size: 18, color: C.mute),
-                ]),
-              ),
-            ]),
-          ]),
-        ),
+        _pastYearBox(),
         const SizedBox(height: 12),
         Row(children: [
           for (final reg in UscRegion.values)
@@ -449,6 +485,121 @@ class _UscSectionState extends State<UscSection> {
         Align(alignment: Alignment.centerLeft, child: _coveragePill(d)),
         const Divider(height: 18),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final x in discomsFor(_region)) _discomButton(x)]),
+        const SizedBox(height: 12),
+        _connectionToggle(),
+      ]),
+    );
+  }
+
+  /// LT (houses, shops) or HT (factories, big loads). The portals keep separate bill pages for each.
+  Widget _connectionToggle() {
+    Widget chip(UscConnection c) {
+      final on = connection == c;
+      return GestureDetector(
+        key: ValueKey('conn-${c.code}'),
+        onTap: () => setState(() {
+          if (connection == c) return;
+          connection = c;
+          result = null;
+          error = null;
+          notice = null;
+          captcha.clear();
+          captchaId = null;
+          captchaImage = null;
+          _resetPick();
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: on ? C.chipBlue : C.card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: on ? C.blue : C.line, width: on ? 1.6 : 1),
+          ),
+          child: Text('${c.code} (${c.label})', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? C.blue : C.text)),
+        ),
+      );
+    }
+
+    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Text('Connection:', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 13)),
+      for (final c in UscConnection.values) chip(c),
+    ]);
+  }
+
+  /// The 12 months ending this month, with no figures. Shown before a bill is fetched.
+  List<UscMonth> _emptyYear() {
+    final now = DateTime.now();
+    final end = now.year * 12 + (now.month - 1);
+    return [for (var k = end - 11; k <= end; k++) UscMonth(month: uscKeyLabel(k), units: 0, bill: 0, onPortal: false)];
+  }
+
+  /// "Past Year Bill History": the 12 months the lookup covers, locked to one year. After a lookup the months can be
+  /// picked. One month shows that month's bill. A second month shows everything from the first to the second.
+  Widget _pastYearBox() {
+    final r = result;
+    final enabled = r != null;
+    final slots = r == null ? _emptyYear() : r.pastYear;
+    final (a, b) = _picked(slots.length);
+    final String summary;
+    if (!enabled || slots.isEmpty) {
+      summary = 'Fetch a bill to pick months. The year is locked to the last 12 months.';
+    } else if (a == 0 && b == slots.length - 1) {
+      summary = 'Whole year: ${slots.first.month} to ${slots.last.month}';
+    } else if (a == b) {
+      summary = 'Showing ${slots[a].month}';
+    } else {
+      summary = 'Showing ${slots[a].month} to ${slots[b].month} · ${b - a + 1} months';
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: C.amber.withValues(alpha: .08), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.amber.withValues(alpha: .35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.event_note_outlined, color: C.amber, size: 18),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Past Year Bill History', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9A4A00)))),
+          uscPill('1 Year · Locked', C.orange, solid: true),
+        ]),
+        const SizedBox(height: 6),
+        Text(
+          slots.isEmpty
+              ? 'No months found yet'
+              : '${slots.first.month} to ${slots.last.month}${enabled ? ' · tap a month, or tap a second month for a range' : ''}',
+          style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35),
+        ),
+        const SizedBox(height: 10),
+        PastYearPicker(
+          slots: slots,
+          from: a,
+          to: b,
+          enabled: enabled && slots.isNotEmpty,
+          onChange: (f, t) => setState(() {
+            selFrom = f;
+            selTo = t;
+          }),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: Text(summary, key: const ValueKey('year-summary'), style: TextStyle(color: C.orange, fontWeight: FontWeight.w800, fontSize: 12.5))),
+          if (enabled && slots.length == 12) ...[
+            TextButton(
+              key: const ValueKey('year-whole'),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),
+              onPressed: () => setState(_resetPick),
+              child: const Text('Whole year'),
+            ),
+            TextButton(
+              key: const ValueKey('year-last3'),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),
+              onPressed: () => setState(() {
+                selFrom = 9;
+                selTo = 11;
+              }),
+              child: const Text('Last 3 months'),
+            ),
+          ],
+        ]),
       ]),
     );
   }
@@ -463,6 +614,7 @@ class _UscSectionState extends State<UscSection> {
         error = null;
         notice = null;
         captcha.clear();
+        _resetPick();
       }),
       child: Container(
         height: 44,
@@ -487,6 +639,7 @@ class _UscSectionState extends State<UscSection> {
         error = null;
         notice = null;
         captcha.clear();
+        _resetPick();
       }),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -505,11 +658,29 @@ class _UscSectionState extends State<UscSection> {
   }
 
   List<Widget> _resultBlocks(UscRecord r) {
-    final ledger = r.months;
-    final total = r.months.length;
+    final year = r.pastYear;
+    final (a, b) = _picked(year.length);
+    final picked = year.isEmpty ? <UscMonth>[] : year.sublist(a, b + 1);
+    // The averages follow the picked months: one month, a range, or the whole year.
+    final pr = year.isEmpty ? r : r.onlyRange(a, b);
+    final whole = year.isEmpty || (a == 0 && b == year.length - 1);
+    final n = pr.billedCount;
+    final total = picked.length;
+    final String unitsTitle;
+    final String billTitle;
+    if (whole) {
+      unitsTitle = '$n-Mo Verified Avg Units';
+      billTitle = '$n-Mo Verified Avg Bill';
+    } else if (total == 1) {
+      unitsTitle = '${picked.first.month} Units';
+      billTitle = '${picked.first.month} Bill';
+    } else {
+      unitsTitle = '$n-Mo Avg Units';
+      billTitle = '$n-Mo Avg Bill';
+    }
     return [
       const SizedBox(height: 14),
-      // USC card
+      // USC card, with who and where the connection is
       Panel(
         border: C.green.withValues(alpha: .5),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -521,8 +692,9 @@ class _UscSectionState extends State<UscSection> {
                 Text('USC #${r.usc}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, runSpacing: 4, children: [
-                  uscPill('${r.verifiedMonths}/$total Portal Verified', C.green),
+                  uscPill('${r.verifiedMonths}/${r.months.length} Portal Verified', C.green),
                   if (r.pastedMonths > 0) uscPill('${r.pastedMonths} Pasted', C.sky),
+                  uscPill(r.connection.code, C.blue),
                 ]),
                 const SizedBox(height: 6),
                 Text(
@@ -539,49 +711,57 @@ class _UscSectionState extends State<UscSection> {
                 onPressed: () => setState(() {
                   result = null;
                   captcha.clear();
+                  _resetPick();
                   notice = 'Type the ${r.discom.code} captcha and tap Fetch to refresh.';
                 }),
                 icon: Icon(Icons.refresh, color: C.mute),
               ),
               OutlinedButton(
-                onPressed: () => _openPortal(r.discom),
+                onPressed: () => _openPortal(r.discom, connection: r.connection),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [const Text('Portal'), const SizedBox(width: 4), Icon(Icons.open_in_new, size: 14, color: C.blue)]),
               ),
             ]),
           ]),
+          const Divider(height: 22),
+          _details(r),
         ]),
       ),
       if (r.bill != null) ...[const SizedBox(height: 12), _officialBill(r)],
       const SizedBox(height: 12),
       Row(children: [
-        Expanded(child: _avgCard('${r.billedCount}-Mo Verified Avg Units', '${r.avgUnits.round()} kWh', 'Total (${_range(r)}): ${groupIndian(r.totalUnits12.round())} kWh', C.amber)),
+        Expanded(child: _avgCard(unitsTitle, '${pr.avgUnits.round()} kWh', 'Total (${_range(pr)}): ${groupIndian(pr.totalUnits12.round())} kWh', C.amber)),
         const SizedBox(width: 10),
-        Expanded(child: _avgCard('${r.billedCount}-Mo Verified Avg Bill', '₹${groupIndian(r.avgBill.round())}', 'Period ${_money2(r.totalBill12)} · Peak ${_peak(r)}', C.green)),
+        Expanded(child: _avgCard(billTitle, '₹${groupIndian(pr.avgBill.round())}', 'Period ${_money2(pr.totalBill12)} · Peak ${_peak(pr)}', C.green)),
       ]),
+      if (n == 0) ...[
+        const SizedBox(height: 8),
+        _infoBox(Icons.info_outline, C.amber, 'No bill was found for the months picked. Pick other months, or paste the missing rows.'),
+      ],
       const SizedBox(height: 12),
       Row(children: [
         Icon(Icons.trending_up, size: 18, color: C.green),
         const SizedBox(width: 6),
-        Expanded(child: Text('${_range(r)} (${r.billedCount}M ${r.pastedMonths > 0 ? 'Verified + Pasted' : 'Live'})', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
-        Text('Blended ₹${r.blendedRate.toStringAsFixed(2)}/kWh', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: C.green)),
+        Expanded(child: Text('${_range(pr)} (${n}M ${r.pastedMonths > 0 ? 'Verified + Pasted' : 'Live'})', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+        Text('Blended ₹${pr.blendedRate.toStringAsFixed(2)}/kWh', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: C.green)),
       ]),
       const SizedBox(height: 8),
-      Panel(
-        radius: 16,
-        padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
-        child: Column(children: [
-          BarChart(
-            height: 130,
-            series: [BarSeries('Units', [for (final m in ledger) m.units], C.green)],
-            labels: [for (final m in ledger) m.month.split(' ').first],
-          ),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(child: Text('#1 Verified: ${ledger.isEmpty ? '' : ledger.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
-            Text('Latest: ${ledger.isEmpty ? '' : ledger.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
+      if (year.isNotEmpty)
+        Panel(
+          radius: 16,
+          padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
+          child: Column(children: [
+            BarChart(
+              height: 130,
+              series: [BarSeries('Units', [for (final m in year) m.units], C.green)],
+              labels: [for (final m in year) m.month.split(' ').first],
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(child: Text('#1 Verified: ${r.billed.isEmpty ? year.first.month : r.billed.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
+              Text('Latest: ${r.billed.isEmpty ? year.last.month : r.billed.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
+            ]),
           ]),
-        ]),
-      ),
+        ),
       ..._historyNote(r),
       const SizedBox(height: 12),
       Row(children: [
@@ -595,21 +775,60 @@ class _UscSectionState extends State<UscSection> {
           ]),
         ),
       ]),
-      if (showLedger) _ledger(ledger),
+      if (showLedger) _ledger(picked),
       const SizedBox(height: 10),
       SizedBox(
         width: double.infinity,
         child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
-          onPressed: () => widget.onApply(r),
+          onPressed: n == 0 ? null : () => widget.onApply(pr),
           child: Text(
-            'Synced (${_range(r)}): ${r.avgUnits.round()} kWh/mo · ₹${groupIndian(r.avgBill.round())}/mo',
+            n == 0 ? 'No bills in the picked months' : 'Synced (${_range(pr)}): ${pr.avgUnits.round()} kWh/mo · ₹${groupIndian(pr.avgBill.round())}/mo',
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
         ),
       ),
     ];
+  }
+
+  /// Who and where: the DISCOM, LT or HT, the name on the connection, its contracted load and its address.
+  /// A detail the portal did not give is shown as such, not left out.
+  Widget _details(UscRecord r) {
+    final d = r.discom;
+    final name = r.consumerName.trim();
+    final address = r.address.trim();
+    final load = r.loadKw;
+    final phase = switch (r.phase) {
+      'three_phase' => ' · 3-phase',
+      'single_phase' => ' · 1-phase',
+      _ => '',
+    };
+    final loadText = (load != null && load > 0)
+        ? '${load == load.roundToDouble() ? load.round() : load.toStringAsFixed(2)} kW$phase'
+        : null;
+    final category = r.category.trim();
+    final rows = <(String, String?)>[
+      ('DISCOM', '${d.code} · ${d.name}'),
+      ('Connection', '${r.connection.code} (${r.connection.label})${category.isEmpty ? '' : ' · $category'}'),
+      ('Name', name.isEmpty ? null : name),
+      ('Contract load', loadText),
+      ('Address', address.isEmpty ? null : address),
+    ];
+    return Column(key: const ValueKey('usc-details'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final row in rows)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 104, child: Text(row.$1, style: TextStyle(color: C.mute, fontSize: 12.5, fontWeight: FontWeight.w700))),
+            Expanded(
+              child: row.$2 == null
+                  ? Text('Not shown by ${d.code}', style: TextStyle(color: C.mute, fontSize: 12.5, fontStyle: FontStyle.italic))
+                  : Text(row.$2!, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.3)),
+            ),
+          ]),
+        ),
+    ]);
   }
 
   Widget _officialBill(UscRecord r) {
@@ -712,13 +931,13 @@ class _UscSectionState extends State<UscSection> {
               const SizedBox(width: 6),
               Flexible(child: Text(m.month, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5), overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 6),
-              if (m.present) uscPill('Present', C.sky) else if (m.pasted) uscPill('Pasted', C.sky) else if (m.onPortal) uscPill('Govt', C.green),
+              if (!m.onPortal) uscPill('No bill', C.amber) else if (m.present) uscPill('Present', C.sky) else if (m.pasted) uscPill('Pasted', C.sky) else uscPill('Govt', C.green),
             ]),
           ),
-          Expanded(flex: 3, child: Text(m.onPortal ? '${m.units.round()} kWh' : '0', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(flex: 3, child: Text(m.onPortal ? '${m.units.round()} kWh' : '—', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700, color: m.onPortal ? null : C.mute))),
           Expanded(
             flex: 3,
-            child: Text(m.onPortal ? '₹${groupIndian(m.bill.round())}' : '₹0', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800, color: C.green)),
+            child: Text(m.onPortal ? '₹${groupIndian(m.bill.round())}' : '—', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800, color: m.onPortal ? C.green : C.mute)),
           ),
         ]),
         if (m.onPortal) ...[
@@ -770,7 +989,7 @@ class _UscSectionState extends State<UscSection> {
 
   void _importPaste() {
     final d = discom;
-    final problem = validateUsc(usc.text, discom: d);
+    final problem = validateUsc(usc.text, discom: d, connection: connection);
     if (d == null || problem != null) {
       setState(() => pasteError = problem ?? 'Choose a state and DISCOM first');
       return;
@@ -780,17 +999,20 @@ class _UscSectionState extends State<UscSection> {
       setState(() => pasteError = 'No rows found. Each line needs a month, units and bill, e.g. Nov 2025 360 2580');
       return;
     }
-    final number = cleanUscNumber(usc.text);
-    final base = result;
+    final number = cleanServiceNumber(usc.text, connection);
+    final current = result;
     // Rows pasted after a fetch are added to that fetch, so the latest bill and the history sit together.
-    final merged = (base != null && base.usc == number && base.discom.code == d.code)
+    // With no fetch on screen they are added to what was saved for this number, so its name and months stay.
+    final base = (current != null && current.usc == number && current.discom.code == d.code) ? current : _savedFor(number, d);
+    final merged = base != null
         ? base.withPastedMonths(parsed.months)
-        : UscRecord(usc: number, discom: d, consumerName: '', months: parsed.months, fetchedAt: DateTime.now());
+        : UscRecord(usc: number, discom: d, consumerName: '', months: parsed.months, fetchedAt: DateTime.now(), connection: connection);
     setState(() {
       pasteError = null;
       error = null;
       showPaste = false;
       pasteCtl.clear();
+      _resetPick();
       notice = parsed.skipped > 0
           ? '${parsed.skipped} line(s) could not be read and were skipped. ${parsed.months.length} months imported.'
           : 'Imported ${parsed.months.length} months from the pasted portal rows.';
@@ -810,15 +1032,24 @@ class _UscSectionState extends State<UscSection> {
     }
     if (found < 12) {
       final d = r.discom;
+      final missing = [
+        for (final m in r.pastYear)
+          if (!(m.onPortal && (m.units > 0 || m.bill > 0))) m.month,
+      ];
       final String why;
-      switch (d.coverage) {
-        case UscCoverage.twelveMonths:
-          why = 'Only $found of 12 months came back from ${d.code}. Tap Fetch again, or add the missing months by paste.';
-        case UscCoverage.latestOnly:
-          why = '${d.code} shows only the latest bill on its public website. Only $found of 12 months were found, and the averages use just those.';
-        case UscCoverage.loginOnly:
-          why = '${d.code} keeps the bill history behind the consumer login. Only $found of 12 months were found, and the averages use just those.';
+      if (r.connection == UscConnection.ht) {
+        why = '${d.code} keeps HT bills on its HT bill page. Only $found of 12 months were found, and the averages use just those.';
+      } else {
+        switch (d.coverage) {
+          case UscCoverage.twelveMonths:
+            why = 'Only $found of 12 months came back from ${d.code}. Tap Fetch again, or add the missing months by paste.';
+          case UscCoverage.latestOnly:
+            why = '${d.code} shows only the latest bill on its public website. Only $found of 12 months were found, and the averages use just those.';
+          case UscCoverage.loginOnly:
+            why = '${d.code} keeps the bill history behind the consumer login. Only $found of 12 months were found, and the averages use just those.';
+        }
       }
+      final steps = d.stepsFor(r.connection);
       widgets.add(const SizedBox(height: 8));
       widgets.add(Container(
         width: double.infinity,
@@ -826,17 +1057,27 @@ class _UscSectionState extends State<UscSection> {
         decoration: BoxDecoration(color: C.amber.withValues(alpha: .08), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.amber.withValues(alpha: .4))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(why, style: TextStyle(color: C.text, fontWeight: FontWeight.w700, fontSize: 12.5, height: 1.4)),
-          if (d.historySteps.isNotEmpty) ...[
+          if (missing.isNotEmpty && missing.length < 12) ...[
             const SizedBox(height: 6),
-            Text('To fill the 12 months: ${d.historySteps}', style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.4)),
+            Text('No bill yet for: ${missing.join(', ')}.', key: const ValueKey('missing-months'), style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.4)),
+          ],
+          if (steps.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('To fill the 12 months: $steps', style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.4)),
           ],
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 6, children: [
-            if (portalUrlFor(d) != null)
+            if (portalUrlFor(d, connection: r.connection) != null)
               OutlinedButton.icon(
-                onPressed: () => _openPortal(d),
+                onPressed: () => _openPortal(d, connection: r.connection),
                 icon: const Icon(Icons.open_in_new, size: 15),
-                label: Text('Open ${d.code} history page'),
+                label: Text(r.connection == UscConnection.ht ? 'Open ${d.code} HT bill page' : 'Open ${d.code} history page'),
+              ),
+            if (r.connection == UscConnection.lt && d.altPortalUrl.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: () => _openUrl(d.altPortalUrl),
+                icon: const Icon(Icons.open_in_new, size: 15),
+                label: Text('Open ${d.altPortalLabel} page'),
               ),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
@@ -852,11 +1093,14 @@ class _UscSectionState extends State<UscSection> {
   }
 
   /// One line under the DISCOM names saying what this DISCOM's public site can give.
-  Widget _coveragePill(UscDiscom d) => switch (d.coverage) {
-        UscCoverage.twelveMonths => uscPill('Fetch gives 12 months automatically', C.green),
-        UscCoverage.latestOnly => uscPill('Fetch gives the latest bill · paste the rest', C.amber),
-        UscCoverage.loginOnly => uscPill('Needs portal login · paste the history', C.amber),
-      };
+  Widget _coveragePill(UscDiscom d) {
+    if (connection == UscConnection.ht) return uscPill('HT bills: open the HT page · paste the rows', C.amber);
+    return switch (d.coverage) {
+      UscCoverage.twelveMonths => uscPill('Fetch gives 12 months automatically', C.green),
+      UscCoverage.latestOnly => uscPill('Fetch gives the latest bill · paste the rest', C.amber),
+      UscCoverage.loginOnly => uscPill('Needs portal login · paste the history', C.amber),
+    };
+  }
 
   // ---- small helpers ----
 
@@ -897,15 +1141,16 @@ class _UscSectionState extends State<UscSection> {
         ]),
       );
 
+  /// "Dec 2025 to Nov 2026", or one month, over the months that have a bill.
   String _range(UscRecord r) {
-    final l = r.last12;
-    if (l.isEmpty) return '';
-    return '${l.first.month} to ${l.last.month}';
+    final l = r.billed;
+    if (l.isEmpty) return 'no bills';
+    return l.first.month == l.last.month ? l.first.month : '${l.first.month} to ${l.last.month}';
   }
 
   String _peak(UscRecord r) {
-    final l = r.last12;
-    if (l.isEmpty) return '';
+    final l = r.billed;
+    if (l.isEmpty) return '-';
     var best = l.first;
     for (final m in l) {
       if (m.bill > best.bill) best = m;
@@ -925,79 +1170,244 @@ class _UscSectionState extends State<UscSection> {
   }
 }
 
-/// "USC History": saved lookups for quick re-runs or audits. Shown at the bottom of the page.
-class UscHistory extends StatelessWidget {
+/// The 12 months of the past year as chips. Tap one month to pick it. Tap a second month to pick every month
+/// between the two. A dot under a month means the portal had a bill for it.
+class PastYearPicker extends StatelessWidget {
+  /// The 12 months, oldest first.
+  final List<UscMonth> slots;
+
+  /// The picked range, as positions in [slots]. Both ends are included.
+  final int from;
+  final int to;
+  final bool enabled;
+  final void Function(int from, int to) onChange;
+
+  const PastYearPicker({
+    super.key,
+    required this.slots,
+    required this.from,
+    required this.to,
+    required this.enabled,
+    required this.onChange,
+  });
+
+  /// What a tap on month [i] picks while [from] to [to] is picked. One month picked: the tap makes a range.
+  /// A range picked: the tap starts again with that one month.
+  static (int, int) pick(int i, int from, int to) {
+    if (from != to) return (i, i);
+    return i < from ? (i, from) : (from, i);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      const gap = 6.0;
+      final w = (c.maxWidth - gap * 5) / 6;
+      return Wrap(spacing: gap, runSpacing: gap, children: [
+        for (var i = 0; i < slots.length; i++) _chip(i, w),
+      ]);
+    });
+  }
+
+  Widget _chip(int i, double w) {
+    final m = slots[i];
+    final on = enabled && i >= from && i <= to;
+    final has = m.onPortal && (m.units > 0 || m.bill > 0);
+    final parts = m.month.split(' ');
+    final yr = parts.length > 1 && parts.last.length >= 2 ? "'${parts.last.substring(parts.last.length - 2)}" : '';
+    return GestureDetector(
+      key: ValueKey('year-chip-$i'),
+      onTap: enabled
+          ? () {
+              final p = pick(i, from, to);
+              onChange(p.$1, p.$2);
+            }
+          : null,
+      child: Container(
+        width: w,
+        height: 48,
+        decoration: BoxDecoration(
+          color: on ? C.orange : C.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: on ? C.orange : C.line),
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(parts.first, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: on ? Colors.white : (enabled ? C.text : C.mute))),
+          Text(yr, style: TextStyle(fontSize: 10, color: on ? Colors.white70 : C.mute)),
+          const SizedBox(height: 2),
+          Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: has ? (on ? Colors.white : C.green) : Colors.transparent),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "USC History": every saved lookup, as a drop-down. Closed it takes one line. Open it lists the saved numbers,
+/// and one tap on a number shows that lookup again, as it was.
+class UscHistory extends StatefulWidget {
   final UscLink link;
   final void Function(UscLoad request) onOpen;
   const UscHistory({super.key, required this.link, required this.onOpen});
 
   @override
+  State<UscHistory> createState() => _UscHistoryState();
+}
+
+class _UscHistoryState extends State<UscHistory> {
+  bool open = false;
+
+  /// The saved lookup shown last, as "CODE|number".
+  String? picked;
+  final filter = TextEditingController();
+
+  @override
+  void dispose() {
+    filter.dispose();
+    super.dispose();
+  }
+
+  static String _id(UscRecord r) => '${r.discom.code}|${r.usc}';
+
+  @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<List<UscRecord>>(
-      valueListenable: link.saved,
+      valueListenable: widget.link.saved,
       builder: (context, saved, _) {
         if (saved.isEmpty) return const SizedBox.shrink();
+        final q = filter.text.trim().toLowerCase();
+        final shown = q.isEmpty
+            ? saved
+            : [
+                for (final x in saved)
+                  if (x.usc.toLowerCase().contains(q) || x.consumerName.toLowerCase().contains(q) || x.discom.code.toLowerCase().contains(q)) x,
+              ];
+        final current = [
+          for (final x in saved)
+            if (_id(x) == picked) x,
+        ];
+        final String sub;
+        if (open) {
+          sub = 'Tap a number to show it again';
+        } else if (current.isNotEmpty) {
+          sub = 'Showing #${current.first.usc} · ${current.first.discom.code}';
+        } else {
+          sub = 'Tap to choose from your saved USC numbers';
+        }
         return Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              CircleAvatar(radius: 18, backgroundColor: C.chipBlue, child: Icon(Icons.history, color: C.blue, size: 19)),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('USC History', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-              uscPill('${saved.length} Saved', C.mute),
-            ]),
-            const SizedBox(height: 6),
-            Text('Previously fetched USC accounts for quick re-runs or audits', style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35)),
-            const SizedBox(height: 12),
-            for (final s in saved) _item(context, s, saved),
+            InkWell(
+              key: const ValueKey('usc-history-toggle'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => open = !open),
+              child: Row(children: [
+                CircleAvatar(radius: 18, backgroundColor: C.chipBlue, child: Icon(Icons.history, color: C.blue, size: 19)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('USC History', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(sub, style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35)),
+                  ]),
+                ),
+                uscPill('${saved.length} Saved', C.mute),
+                const SizedBox(width: 4),
+                Icon(open ? Icons.expand_less : Icons.expand_more, color: C.mute),
+              ]),
+            ),
+            if (open) ...[
+              const SizedBox(height: 10),
+              if (saved.length > 5) ...[
+                TextField(
+                  key: const ValueKey('usc-history-filter'),
+                  controller: filter,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Search a number or name',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.search, color: C.mute),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (shown.isEmpty)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('No saved number matches.', style: TextStyle(color: C.mute)))
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 300),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: shown.length,
+                    itemBuilder: (context, i) => _row(shown[i], saved),
+                  ),
+                ),
+            ],
           ]),
         );
       },
     );
   }
 
-  Widget _item(BuildContext context, UscRecord s, List<UscRecord> saved) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Panel(
-        radius: 16,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text('USC #${s.usc}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
-            uscPill(s.discom.code, C.amber),
-            const SizedBox(width: 6),
-            uscPill('${s.verifiedMonths}/${s.months.length} Verified', C.green),
-            IconButton(
-              tooltip: 'Delete',
-              onPressed: () async {
-                final next = saved.where((x) => !(x.usc == s.usc && x.discom.code == s.discom.code)).toList();
-                link.saved.value = next;
+  Widget _row(UscRecord x, List<UscRecord> saved) {
+    final on = _id(x) == picked;
+    return InkWell(
+      key: ValueKey('usc-history-${x.usc}'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        setState(() {
+          picked = _id(x);
+          open = false;
+        });
+        widget.onOpen(UscLoad(x));
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.fromLTRB(10, 8, 2, 8),
+        decoration: BoxDecoration(
+          color: on ? C.chipBlue : C.card2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: on ? C.blue : C.line),
+        ),
+        child: Row(children: [
+          Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18, color: on ? C.blue : C.mute),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text('#${x.usc}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                uscPill(x.discom.code, C.amber),
+                if (x.connection == UscConnection.ht) uscPill('HT', C.sky),
+              ]),
+              const SizedBox(height: 2),
+              Text(
+                '${x.consumerName.isEmpty ? 'Consumer' : x.consumerName} · ${x.billedCount}/12 months · Avg ${x.avgUnits.round()} kWh/mo · ₹${groupIndian(x.avgBill.round())}/mo',
+                style: TextStyle(color: C.mute, fontSize: 12, height: 1.3),
+              ),
+            ]),
+          ),
+          PopupMenuButton<String>(
+            key: ValueKey('usc-history-more-${x.usc}'),
+            tooltip: 'More',
+            icon: Icon(Icons.more_vert, color: C.mute, size: 20),
+            onSelected: (v) async {
+              if (v == 'rerun') {
+                setState(() => open = false);
+                widget.onOpen(UscLoad(x, refetch: true));
+              } else {
+                final next = saved.where((y) => _id(y) != _id(x)).toList();
+                if (picked == _id(x)) picked = null;
+                widget.link.saved.value = next;
                 await UscStore.save(next);
-              },
-              icon: Icon(Icons.delete_outline, color: C.mute),
-            ),
-          ]),
-          const SizedBox(height: 6),
-          Text('${s.consumerName.isEmpty ? 'Consumer' : s.consumerName} · Avg ${s.avgUnits.round()} kWh/mo · ₹${groupIndian(s.avgBill.round())}/mo',
-              style: TextStyle(color: C.mute, fontSize: 12.5)),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
-                onPressed: () => onOpen(UscLoad(s, refetch: true)),
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: const Text('Re-Run Fetch'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(backgroundColor: C.chipBlue, foregroundColor: C.blue),
-                onPressed: () => onOpen(UscLoad(s)),
-                child: const Text('Load in Audit'),
-              ),
-            ),
-          ]),
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'rerun', child: Text('Re-run fetch')),
+              PopupMenuItem(value: 'delete', child: Text('Delete')),
+            ],
+          ),
         ]),
       ),
     );
@@ -1005,4 +1415,7 @@ class UscHistory extends StatelessWidget {
 }
 
 /// Official page where the bill history is opened. Null when none is set, so no link is shown.
-String? portalUrlFor(UscDiscom d) => d.portalUrl.isEmpty ? null : d.portalUrl;
+String? portalUrlFor(UscDiscom d, {UscConnection connection = UscConnection.lt}) {
+  final u = d.portalFor(connection);
+  return u.isEmpty ? null : u;
+}
