@@ -35,6 +35,7 @@ extra = '''
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <queries>
@@ -44,6 +45,12 @@ extra = '''
         </intent>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>'''
 if 'android.permission.ACCESS_COARSE_LOCATION' not in s:
@@ -162,6 +169,8 @@ keys = {
     'NSLocationWhenInUseUsageDescription': 'Your location is used for office check-in, the live position on the rooftop map and local sun data.',
     'NSCameraUsageDescription': 'The camera takes the live photo for field check-in and the employee profile picture.',
     'NSPhotoLibraryUsageDescription': 'Choose a profile picture from your photos.',
+    'NSMicrophoneUsageDescription': 'The microphone lets you speak your question to Veera, the helper in the app.',
+    'NSSpeechRecognitionUsageDescription': 'Speech recognition turns what you say to Veera into text.',
 }
 add = ''
 for k, v in keys.items():
@@ -205,7 +214,7 @@ for f in ('macos/Runner/DebugProfile.entitlements', 'macos/Runner/Release.entitl
         continue
     s = open(f, encoding='utf-8').read()
     add = ''
-    for k in ('com.apple.security.network.client', 'com.apple.security.personal-information.location'):
+    for k in ('com.apple.security.network.client', 'com.apple.security.personal-information.location', 'com.apple.security.device.audio-input'):
         if k not in s:
             add += '\t<key>%s</key>\n\t<true/>\n' % k
     if add:
@@ -219,6 +228,9 @@ if os.path.exists(p):
         s = s.replace('<dict>\n', '<dict>\n\t<key>CFBundleDisplayName</key>\n\t<string>Gen Solar Plant</string>\n', 1)
     if 'NSLocationUsageDescription' not in s:
         s = s.replace('<dict>\n', '<dict>\n\t<key>NSLocationUsageDescription</key>\n\t<string>Your location is used for office check-in, the rooftop map and local sun data.</string>\n', 1)
+    for k, v in (('NSMicrophoneUsageDescription', 'The microphone lets you speak your question to Veera, the helper in the app.'), ('NSSpeechRecognitionUsageDescription', 'Speech recognition turns what you say to Veera into text.')):
+        if k not in s:
+            s = s.replace('<dict>\n', '<dict>\n\t<key>%s</key>\n\t<string>%s</string>\n' % (k, v), 1)
     open(p, 'w', encoding='utf-8').write(s)
 def sub(path, pattern, repl):
     if not os.path.exists(path):

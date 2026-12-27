@@ -26,6 +26,7 @@ import 'package:solar_plant/ui/permissions.dart';
 import 'package:solar_plant/ui/service_level.dart';
 import 'package:solar_plant/ui/sun_scene.dart';
 import 'package:solar_plant/ui/theme.dart';
+import 'package:solar_plant/core/veera.dart';
 import 'package:solar_plant/ui/veera_ball.dart';
 
 /// The design book: draws the real screens of the app, day and night, and saves them as pictures in design_book/.
@@ -323,6 +324,26 @@ void main() {
       await t.tap(find.byKey(const ValueKey('veera-send')));
       await t.pumpAndSettle();
       await _save(t, '18-veera-customer-$mode');
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Veera, a quotation made by chat ($mode)', (t) async {
+      final s = await _state(t, role: UserRole.employee, dark: dark, size: const Size(412, 1100));
+      s.veera.messages = [
+        VeeraMsg(fromUser: true, text: 'Make a quotation for Ravi Kumar, Kukatpally, 5 kW on-grid', ms: 1),
+        VeeraMsg(
+          fromUser: false,
+          text: 'I have prepared the quotation:\n- **Customer:** Ravi Kumar, Kukatpally, Hyderabad\n- **System:** 5 kW on-grid with DCR panels\nPlease check the card below and tap **Make PDF / Word**.',
+          ms: 2,
+          source: 'ai',
+          quote: const {'customerName': 'Ravi Kumar', 'sitePlace': 'Kukatpally, Hyderabad', 'capacityKw': 5, 'consumerCategory': 'Residential', 'moduleStandard': 'DCR', 'systemType': 'On-Grid', 'monthlyUnits': 600},
+        ),
+      ];
+      await t.pumpWidget(_app(s, Scaffold(body: VeeraOverlay(state: s, child: const SizedBox.expand()))));
+      await t.pump();
+      await t.tap(find.byKey(const ValueKey('veera-ball')));
+      await t.pumpAndSettle();
+      await _save(t, '19-veera-quotation-$mode');
       await t.pumpWidget(const SizedBox());
     });
   }

@@ -9,7 +9,7 @@ import 'server_client.dart';
 import 'store.dart';
 import 'veera.dart';
 
-const int kVeeraMaxChars = 600;
+const int kVeeraMaxChars = 1000;
 const int _kKeep = 40;
 
 String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
@@ -115,6 +115,19 @@ class VeeraChat extends ChangeNotifier {
   List<String> chips = [];
   bool busy = false;
 
+  /// Told about every new answer (the open chat uses it to read the answer aloud).
+  /// [spoken] is true when the question was spoken into the microphone.
+  void Function(VeeraMsg reply, {required bool spoken})? onReply;
+
+  /// Read every answer aloud (the speaker button in the chat header). Kept on this phone.
+  bool get readAloud => _readAloud ?? prefs?.getBool('veera_read_aloud') ?? false;
+  bool? _readAloud;
+  set readAloud(bool v) {
+    _readAloud = v;
+    prefs?.setBool('veera_read_aloud', v);
+    notifyListeners();
+  }
+
   /// The AI said no for today (daily limit): built-in answers only until the day ends.
   String _pausedDay = '';
   bool _disposed = false;
@@ -166,11 +179,11 @@ class VeeraChat extends ChangeNotifier {
     if (!_disposed) super.notifyListeners();
   }
 
-  Future<void> ask(String text) async {
+  Future<void> ask(String text, {bool spoken = false}) async {
     final q = text.trim();
     if (q.isEmpty || busy) return;
     final question = q.length > kVeeraMaxChars ? q.substring(0, kVeeraMaxChars) : q;
-    final history = [for (final m in messages.reversed.take(8).toList().reversed) (fromUser: m.fromUser, text: m.text)];
+    final history = [for (final m in messages.reversed.take(12).toList().reversed) (fromUser: m.fromUser, text: m.text)];
     messages = [...messages, VeeraMsg(fromUser: true, text: question, ms: DateTime.now().millisecondsSinceEpoch)];
     busy = true;
     chips = [];
@@ -181,6 +194,7 @@ class VeeraChat extends ChangeNotifier {
     var reply = built.text;
     var source = 'app';
     var outChips = built.chips;
+    Map<String, dynamic>? quote;
 
     // An answer from the person's own data is instant and exact: no AI is needed for it.
     final srv = built.settled ? null : aiServer();
@@ -193,6 +207,8 @@ class VeeraChat extends ChangeNotifier {
           reply = r.reply.trim();
           source = 'ai';
           outChips = const [];
+          // only staff ever get a quotation card, whatever the server sent
+          if (role == VeeraRole.employee) quote = r.quotation;
         }
       } on ServerException catch (e) {
         if (e.code == 'veera_daily_limit') _pausedDay = today;
@@ -201,10 +217,19 @@ class VeeraChat extends ChangeNotifier {
       }
     }
 
-    messages = [...messages, VeeraMsg(fromUser: false, text: reply, ms: DateTime.now().millisecondsSinceEpoch, source: source)];
+    // No built-in topic fits and the smart answers are not reachable: say how to get a full answer.
+    if (source == 'app' && built.unknown) {
+      reply += srv == null
+          ? '\n\nFor a full answer to any solar question, connect to the office server with the smart answers switched on.'
+          : '\n\nThe smart answer could not be reached just now. Please try again in a moment.';
+    }
+
+    final msg = VeeraMsg(fromUser: false, text: reply, ms: DateTime.now().millisecondsSinceEpoch, source: source, quote: quote);
+    messages = [...messages, msg];
     chips = outChips;
     busy = false;
     _save();
     notifyListeners();
+    onReply?.call(msg, spoken: spoken);
   }
 }

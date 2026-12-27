@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
+import '../core/calc.dart';
+import '../core/connection_category.dart';
+import '../core/quotation.dart';
 import '../core/store.dart';
 import '../core/veera.dart';
 import '../core/veera_chat.dart';
+import '../core/veera_quote.dart';
+import '../core/veera_voice.dart';
 import 'brand.dart';
+import 'emp_quotation.dart';
+import 'quotation_sheet.dart';
 import 'theme.dart';
 
 const double _kBall = 52;
@@ -108,7 +115,10 @@ class _Ball extends StatelessWidget {
 /// The chat itself.
 class VeeraSheet extends StatefulWidget {
   final AppState state;
-  const VeeraSheet({super.key, required this.state});
+
+  /// The microphone and voice. The real one unless a test hands in a pretend one.
+  final VeeraVoice? voice;
+  const VeeraSheet({super.key, required this.state, this.voice});
   @override
   State<VeeraSheet> createState() => _VeeraSheetState();
 }
@@ -117,16 +127,26 @@ class _VeeraSheetState extends State<VeeraSheet> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   late final VeeraChat _chat = widget.state.veera;
+  late final VeeraVoice _voice = widget.voice ?? sharedVeeraVoice;
+  String _voiceMsg = '';
+  bool _heard = false, _sentByVoice = false;
+  int _speakingIndex = -1; // the answer whose Listen button was pressed
 
   @override
   void initState() {
     super.initState();
     _chat.addListener(_changed);
+    _chat.onReply = _onReply;
+    _voice.listening.addListener(_listeningChanged);
   }
 
   @override
   void dispose() {
     _chat.removeListener(_changed);
+    if (_chat.onReply == _onReply) _chat.onReply = null;
+    _voice.listening.removeListener(_listeningChanged);
+    _voice.stopListening();
+    _voice.stopSpeaking();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -144,7 +164,62 @@ class _VeeraSheetState extends State<VeeraSheet> {
     final t = (v ?? _text.text).trim();
     if (t.isEmpty) return;
     _text.clear();
+    setState(() => _voiceMsg = '');
     _chat.ask(t);
+  }
+
+  // ---- voice
+
+  /// A new answer: read it aloud if the question was spoken, or if the person asked for every answer to be read.
+  Future<void> _onReply(VeeraMsg m, {required bool spoken}) async {
+    if (!mounted || !(spoken || _chat.readAloud)) return;
+    final err = await _voice.speak(m.text, lang: widget.state.lang);
+    if (mounted && err != null) setState(() => _voiceMsg = err);
+  }
+
+  void _listeningChanged() {
+    if (!mounted) return;
+    setState(() {});
+    // the microphone closed and nothing was heard
+    if (!_voice.listening.value && !_heard && !_sentByVoice && _voiceMsg.isEmpty) {
+      setState(() => _voiceMsg = 'I did not hear anything. Tap the mic and speak again.');
+    }
+  }
+
+  Future<void> _toggleMic() async {
+    if (_voice.listening.value) {
+      await _voice.stopListening();
+      return;
+    }
+    _heard = false;
+    _sentByVoice = false;
+    setState(() => _voiceMsg = '');
+    final err = await _voice.startListening(
+      lang: widget.state.lang,
+      onWords: (words, done) {
+        if (!mounted) return;
+        final w = words.trim();
+        if (w.isNotEmpty) _heard = true;
+        _text.value = TextEditingValue(text: w, selection: TextSelection.collapsed(offset: w.length));
+        if (done && w.isNotEmpty && !_sentByVoice) {
+          _sentByVoice = true;
+          _text.clear();
+          _chat.ask(w, spoken: true);
+        }
+      },
+    );
+    if (mounted && err != null) setState(() => _voiceMsg = err);
+  }
+
+  Future<void> _listenTo(int i, VeeraMsg m) async {
+    if (_voice.speaking.value && _speakingIndex == i) {
+      await _voice.stopSpeaking();
+      return;
+    }
+    _speakingIndex = i;
+    setState(() => _voiceMsg = '');
+    final err = await _voice.speak(m.text, lang: widget.state.lang);
+    if (mounted && err != null) setState(() => _voiceMsg = err);
   }
 
   @override
@@ -169,7 +244,7 @@ class _VeeraSheetState extends State<VeeraSheet> {
         child: Column(children: [
           // header
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 6, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 2, 8),
             child: Row(children: [
               Container(
                 width: 38,
@@ -182,11 +257,22 @@ class _VeeraSheetState extends State<VeeraSheet> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Veera', style: TextStyle(color: C.text, fontWeight: FontWeight.w800, fontSize: 17)),
                   Text(
-                    '${customer ? 'Customer helper' : 'Staff helper'}${smart ? ' · smart answers on' : ''}',
+                    '${customer ? 'Customer helper' : 'Staff helper'} · ${smart ? 'smart answers on' : 'basic answers'}',
                     key: const ValueKey('veera-sub'),
                     style: TextStyle(color: C.mute, fontSize: 11.5),
                   ),
                 ]),
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: _voice.speaking,
+                builder: (_, talking, __) => talking
+                    ? IconButton(key: const ValueKey('veera-stop-speaking'), tooltip: 'Stop reading', onPressed: _voice.stopSpeaking, icon: Icon(Icons.stop_circle_outlined, color: C.red))
+                    : IconButton(
+                        key: const ValueKey('veera-read-aloud'),
+                        tooltip: _chat.readAloud ? 'Reading every answer aloud (tap to stop)' : 'Read every answer aloud',
+                        onPressed: () => _chat.readAloud = !_chat.readAloud,
+                        icon: Icon(_chat.readAloud ? Icons.volume_up : Icons.volume_off_outlined, color: _chat.readAloud ? kBrandOrange : C.mute),
+                      ),
               ),
               if (_chat.messages.isNotEmpty)
                 IconButton(tooltip: 'Clear the chat', onPressed: _chat.clear, icon: Icon(Icons.delete_outline, color: C.mute)),
@@ -201,8 +287,9 @@ class _VeeraSheetState extends State<VeeraSheet> {
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
               children: [
                 _Bubble(text: hello, mine: false),
-                for (final m in _chat.messages) _Bubble(text: m.text, mine: m.fromUser),
+                for (var i = 0; i < _chat.messages.length; i++) ..._message(i, _chat.messages[i]),
                 if (_chat.busy) const _Bubble(text: 'Veera is thinking...', mine: false, faint: true),
+                if (_voice.listening.value) const _Bubble(key: ValueKey('veera-listening'), text: 'Listening... speak now', mine: false, faint: true),
               ],
             ),
           ),
@@ -223,6 +310,11 @@ class _VeeraSheetState extends State<VeeraSheet> {
                 ),
               ),
             ),
+          if (_voiceMsg.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
+              child: Text(_voiceMsg, key: const ValueKey('veera-voice-msg'), style: TextStyle(color: C.red, fontSize: 12)),
+            ),
           // input
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 8, 10),
@@ -239,7 +331,7 @@ class _VeeraSheetState extends State<VeeraSheet> {
                   style: TextStyle(color: C.text),
                   decoration: InputDecoration(
                     counterText: '',
-                    hintText: 'Ask Veera...',
+                    hintText: 'Ask Veera or tap the mic...',
                     hintStyle: TextStyle(color: C.mute),
                     filled: true,
                     fillColor: C.card,
@@ -249,7 +341,15 @@ class _VeeraSheetState extends State<VeeraSheet> {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              ValueListenableBuilder<bool>(
+                valueListenable: _voice.listening,
+                builder: (_, on, __) => IconButton(
+                  key: const ValueKey('veera-mic'),
+                  tooltip: on ? 'Stop listening' : 'Speak your question',
+                  onPressed: _chat.busy ? null : _toggleMic,
+                  icon: Icon(on ? Icons.mic : Icons.mic_none, color: on ? C.red : kBrandOrange, size: 26),
+                ),
+              ),
               IconButton.filled(
                 key: const ValueKey('veera-send'),
                 style: IconButton.styleFrom(backgroundColor: kBrandOrange),
@@ -262,16 +362,146 @@ class _VeeraSheetState extends State<VeeraSheet> {
       ),
     );
   }
+
+  /// One message: the bubble, and under one of Veera's answers a Listen button and, for a quotation, its card.
+  List<Widget> _message(int i, VeeraMsg m) {
+    if (m.fromUser) return [_Bubble(text: m.text, mine: true)];
+    return [
+      _Bubble(text: m.text, mine: false),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: ValueKey('veera-listen-$i'),
+          onPressed: () => _listenTo(i, m),
+          style: TextButton.styleFrom(minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: 8), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          icon: Icon(Icons.volume_up_outlined, size: 16, color: C.mute),
+          label: Text('Listen', style: TextStyle(color: C.mute, fontSize: 12)),
+        ),
+      ),
+      if (m.quote != null && _chat.role == VeeraRole.employee) _QuoteCard(key: ValueKey('veera-quote-${m.ms}'), state: widget.state, data: m.quote!),
+    ];
+  }
+}
+
+/// The quotation Veera prepared. Every figure here is worked out by the app's own quotation engine, the same one
+/// behind "Give a Quotation", so a quotation made through Veera matches one made by hand.
+class _QuoteCard extends StatefulWidget {
+  final AppState state;
+  final Map<String, dynamic> data;
+  const _QuoteCard({super.key, required this.state, required this.data});
+  @override
+  State<_QuoteCard> createState() => _QuoteCardState();
+}
+
+class _QuoteCardState extends State<_QuoteCard> {
+  late final QuotationInput? input = quotationFromVeera(
+    widget.data,
+    tariffFor: (cat, units) => widget.state.book != null ? widget.state.st.cat(tariffCategoryOf(cat)).marginal(units > 0 ? units : 1) : widget.state.site.tariff,
+    yieldPerKwDay: widget.state.locationYield,
+    monthlyYield: monthlyYieldFor(widget.state),
+  );
+
+  Widget _row(String k, String v, {bool strong = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 92, child: Text(k, style: TextStyle(color: C.mute, fontSize: 12, fontWeight: FontWeight.w600))),
+          Expanded(child: Text(v, style: TextStyle(color: strong ? kBrandOrange : C.text, fontSize: strong ? 14.5 : 12.5, fontWeight: strong ? FontWeight.w800 : FontWeight.w600))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final i = input;
+    if (i == null) return const SizedBox.shrink();
+    final q = Quotation.build(i);
+    final estimatedUnits = widget.data['monthlyUnits'] is! num;
+    return Container(
+      key: const ValueKey('veera-quote-card'),
+      margin: const EdgeInsets.fromLTRB(0, 2, 0, 10),
+      padding: const EdgeInsets.all(12),
+      constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * .9).clamp(240.0, 600.0)),
+      decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBrandOrange.withValues(alpha: .6))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.description_outlined, color: kBrandOrange, size: 18),
+          const SizedBox(width: 6),
+          Text('Quotation ready', style: TextStyle(color: C.text, fontWeight: FontWeight.w800, fontSize: 14)),
+        ]),
+        const SizedBox(height: 6),
+        _row('Customer', i.customerName + (i.customerMobile.isEmpty ? '' : ' · ${i.customerMobile}')),
+        _row('Site', i.sitePlace),
+        _row('System', '${trimNum(q.capacityKwp)} kWp · ${i.systemType} · ${i.moduleStandard} · ${i.phaseType}'),
+        _row('Panels', '${i.panelCount} x ${i.panelWp} Wp · ${i.consumerCategory}'),
+        _row('Units/month', '${trimNum(i.monthlyUnits)}${estimatedUnits ? ' (estimated from the size)' : ''}'),
+        const Divider(height: 14),
+        _row(i.gstOn ? 'Gross (incl. GST)' : 'Total cost', inr(q.grossCost)),
+        _row('Subsidy', q.subsidy > 0 ? '- ${inr(q.subsidy)}' : 'Not applicable'),
+        _row('Net payable', inr(q.netPayable), strong: true),
+        _row('Saving a year', inr(q.annualSavings)),
+        _row('Payback', q.payback == null ? '-' : '${fmt1(q.payback!)} years'),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              key: const ValueKey('veera-make-quote'),
+              onPressed: () => showQuotationSheet(context, widget.state, i),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+              label: const Text('Make PDF / Word', style: TextStyle(fontWeight: FontWeight.w800)),
+              style: FilledButton.styleFrom(backgroundColor: kBrandOrange, foregroundColor: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            key: const ValueKey('veera-edit-quote'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => QuotationPage(state: widget.state, initial: i))),
+            child: const Text('Change'),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Veera's text as styled spans: **bold** words, bullets ("- ") and any heading marks turned into plain bold lines.
+List<InlineSpan> veeraSpans(String text, TextStyle base) {
+  final bold = base.copyWith(fontWeight: FontWeight.w800);
+  final out = <InlineSpan>[];
+  final lines = text.replaceAll('\r', '').split('\n');
+  for (var n = 0; n < lines.length; n++) {
+    var line = lines[n];
+    var allBold = false;
+    final head = RegExp(r'^\s*#{1,6}\s+(.*)$').firstMatch(line);
+    if (head != null) {
+      line = head.group(1)!;
+      allBold = true;
+    } else {
+      final b = RegExp(r'^(\s*)[-*\u2022]\s+(.*)$').firstMatch(line);
+      if (b != null) line = '${b.group(1)}\u2022  ${b.group(2)}';
+    }
+    final parts = line.split('**');
+    if (allBold || parts.length.isEven) {
+      // a heading, or a stray "**" that never closes: show the words plainly
+      out.add(TextSpan(text: parts.join(), style: allBold ? bold : base));
+    } else {
+      for (var k = 0; k < parts.length; k++) {
+        if (parts[k].isEmpty) continue;
+        out.add(TextSpan(text: parts[k], style: k.isOdd ? bold : base));
+      }
+    }
+    if (n < lines.length - 1) out.add(TextSpan(text: '\n', style: base));
+  }
+  return out;
 }
 
 class _Bubble extends StatelessWidget {
   final String text;
   final bool mine, faint;
-  const _Bubble({required this.text, required this.mine, this.faint = false});
+  const _Bubble({super.key, required this.text, required this.mine, this.faint = false});
 
   @override
   Widget build(BuildContext context) {
     final w = MediaQuery.sizeOf(context).width;
+    final style = TextStyle(color: mine ? Colors.white : (faint ? C.mute : C.text), fontSize: 14, height: 1.35, fontStyle: faint ? FontStyle.italic : FontStyle.normal);
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -288,10 +518,7 @@ class _Bubble extends StatelessWidget {
           ),
           border: mine ? null : Border.all(color: C.line),
         ),
-        child: SelectableText(
-          text,
-          style: TextStyle(color: mine ? Colors.white : (faint ? C.mute : C.text), fontSize: 14, height: 1.35, fontStyle: faint ? FontStyle.italic : FontStyle.normal),
-        ),
+        child: SelectableText.rich(TextSpan(style: style, children: mine ? [TextSpan(text: text)] : veeraSpans(text, style))),
       ),
     );
   }

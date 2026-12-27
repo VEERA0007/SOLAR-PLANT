@@ -184,12 +184,14 @@ class ServerClient {
 
   /// Veera on the laptop server (real AI). Throws a [ServerException] with code `veera_ai_off` when no key is set there.
   /// The server decides from the sign-in whether this is the employee or the customer assistant, and says which it was.
-  Future<({String reply, String role})> veera(String message, List<({bool fromUser, String text})> history) async {
+  /// For staff the answer may also carry a [quotation] request that the AI prepared (the server has checked it).
+  Future<({String reply, String role, Map<String, dynamic>? quotation})> veera(String message, List<({bool fromUser, String text})> history) async {
     final j = await _json(await _call('POST', '/api/veera', body: {
       'message': message,
       'history': [for (final h in history) {'from': h.fromUser ? 'user' : 'veera', 'text': h.text}],
-    }, timeout: const Duration(seconds: 35)));
-    return (reply: '${j['reply'] ?? ''}', role: '${j['role'] ?? ''}');
+    }, timeout: const Duration(seconds: 70)));
+    final q = j['quotation'];
+    return (reply: '${j['reply'] ?? ''}', role: '${j['role'] ?? ''}', quotation: q is Map ? q.cast<String, dynamic>() : null);
   }
 
   void close() => _http.close();

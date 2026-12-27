@@ -58,7 +58,7 @@ export function buildConfig(env = loadEnv()) {
     // Veera: the built-in answers need nothing. With a key, the laptop can ask Claude as well.
     anthropicApiKey: (env.ANTHROPIC_API_KEY || '').trim(),
     veeraModel: (env.VEERA_MODEL || 'claude-haiku-5-5').trim(),
-    veeraDailyLimit: Math.round(num(env.VEERA_DAILY_LIMIT, 60, 1, 5000)),
+    veeraDailyLimit: Math.round(num(env.VEERA_DAILY_LIMIT, 120, 1, 5000)),
     maxBodyBytes: Math.round(num(env.MAX_BODY_MB, 8, 1, 50) * 1024 * 1024),
     defaultOffice: {
       label: (env.OFFICE_LABEL || 'Hyderabad Regional Office').slice(0, 80),
