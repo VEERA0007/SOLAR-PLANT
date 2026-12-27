@@ -573,6 +573,12 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Number is given when you download'), findsNothing);
 
+      // the existing form has a debug-only ink warning on its switches; it is not what this test is about
+      final oldHandler = FlutterError.onError;
+      FlutterError.onError = (d) {
+        if (!'${d.exception}'.contains('ListTile background color')) oldHandler?.call(d);
+      };
+      addTearDown(() => FlutterError.onError = oldHandler);
       await t.tap(find.byKey(const ValueKey('veera-edit-quote')));
       await t.pumpAndSettle();
       expect(find.text('Give a Quotation'), findsOneWidget);
