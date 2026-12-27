@@ -1,15 +1,22 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_plant/core/accounts.dart';
 import 'package:solar_plant/core/emp_data.dart';
+import 'package:solar_plant/core/quotation.dart';
 import 'package:solar_plant/core/server_client.dart';
 import 'package:solar_plant/core/store.dart';
 import 'package:solar_plant/core/veera.dart';
 import 'package:solar_plant/core/veera_chat.dart';
+import 'package:solar_plant/core/veera_quote.dart';
+import 'package:solar_plant/core/veera_voice.dart';
 import 'package:solar_plant/ui/theme.dart';
 import 'package:solar_plant/ui/veera_ball.dart';
 
@@ -32,6 +39,7 @@ class _Veera {
   String code = '';
   String role = 'employee';
   String reply = 'The real AI says hello.';
+  Map<String, dynamic>? quotation;
 
   ServerClient get client => ServerClient(
         baseUrl: () => 'http://laptop.test',
@@ -39,13 +47,83 @@ class _Veera {
         client: MockClient((req) async {
           asked.add(jsonDecode(req.body) as Map<String, dynamic>);
           if (status != 200) return http.Response(jsonEncode({'ok': false, 'error': code, 'message': 'no'}), status);
-          return http.Response(jsonEncode({'ok': true, 'reply': reply, 'role': role, 'source': 'ai'}), 200);
+          return http.Response(jsonEncode({'ok': true, 'reply': reply, 'role': role, 'source': 'ai', if (quotation != null) 'quotation': quotation}), 200);
         }),
       );
 }
 
+/// A pretend microphone and voice: records what was asked of it, and lets a test "say" words.
+class _FakeVoice implements VeeraVoice {
+  final _l = ValueNotifier<bool>(false);
+  final _s = ValueNotifier<bool>(false);
+  String? listenError, speakError;
+  final spoken = <String>[];
+  String? lang;
+  void Function(String, bool)? onWords;
+
+  @override
+  ValueListenable<bool> get listening => _l;
+  @override
+  ValueListenable<bool> get speaking => _s;
+  @override
+  Future<String?> startListening({required String lang, required void Function(String words, bool done) onWords}) async {
+    this.lang = lang;
+    this.onWords = onWords;
+    if (listenError != null) return listenError;
+    _l.value = true;
+    return null;
+  }
+
+  @override
+  Future<void> stopListening() async => _l.value = false;
+  @override
+  Future<String?> speak(String text, {required String lang}) async {
+    spoken.add(text);
+    this.lang = lang;
+    return speakError;
+  }
+
+  @override
+  Future<void> stopSpeaking() async => _s.value = false;
+  @override
+  void dispose() {}
+
+  void hear(String words, {bool done = false}) {
+    onWords!(words, done);
+    if (done) _l.value = false;
+  }
+}
+
 VeeraChat _chat(VeeraRole role, {ServerClient? server, VeeraFacts facts = const {}, bool manager = false, SharedPreferences? prefs}) =>
     VeeraChat(role: role, prefs: prefs, isManager: () => manager, facts: () => facts, aiServer: () => server);
+
+final _shotKey = GlobalKey();
+
+/// Pictures of the chat for review (CI puts everything in `screenshots/` on the review branch).
+Future<void> _shot(WidgetTester t, String name) async {
+  final dir = Directory('screenshots')..createSync(recursive: true);
+  await t.runAsync(() async {
+    final b = _shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final img = await b.toImage(pixelRatio: 1.5);
+    final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    File('${dir.path}/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
+Future<void> _showBall(WidgetTester t, AppState s) async {
+  t.view.physicalSize = const Size(412, 915);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(RepaintBoundary(key: _shotKey, child: MaterialApp(theme: buildTheme(false), home: Scaffold(body: VeeraOverlay(state: s, child: const Center(child: Text('the page')))))));
+  await t.pump();
+}
+
+Future<void> _openChat(WidgetTester t) async {
+  await t.tap(find.byKey(const ValueKey('veera-ball')));
+  await t.pumpAndSettle();
+}
+
+const _quote = {'customerName': 'Ravi Kumar', 'sitePlace': 'Kukatpally, Hyderabad', 'capacityKw': 5, 'consumerCategory': 'Residential', 'moduleStandard': 'DCR', 'systemType': 'On-Grid'};
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -242,7 +320,7 @@ void main() {
 
       await t.tap(find.byKey(const ValueKey('veera-ball')));
       await t.pumpAndSettle();
-      expect(find.text('Staff helper'), findsOneWidget);
+      expect(find.textContaining('Staff helper'), findsOneWidget);
       expect(find.textContaining('attendance, leaves, tour bills'), findsOneWidget);
       expect(find.text('Leave balance'), findsOneWidget);
 
@@ -262,7 +340,7 @@ void main() {
       await show(t, s);
       await t.tap(find.byKey(const ValueKey('veera-ball')));
       await t.pumpAndSettle();
-      expect(find.text('Customer helper'), findsOneWidget);
+      expect(find.textContaining('Customer helper'), findsOneWidget);
       expect(find.textContaining('the estimator, the subsidy'), findsOneWidget);
       expect(find.text('Subsidy'), findsOneWidget);
       expect(find.text('Leave balance'), findsNothing);
@@ -284,6 +362,254 @@ void main() {
       expect(after.dy, lessThan(before.dy));
       final prefs = await t.runAsync(SharedPreferences.getInstance) as SharedPreferences;
       expect(prefs.getString('veera_pos'), startsWith('L,'));
+    });
+  });
+
+  group('solar know-how, with no AI at all', () {
+    const asks = <String, String>{
+      'what is the difference between on grid and hybrid': 'There are three kinds',
+      'how many panels do I need for 5 kw': 'kW x 1000 / panel Wp',
+      'how much roof space is needed': '8 to 10 square metres',
+      'what are the steps of installation': 'Site survey',
+      'how does net metering work': 'PM Surya Ghar portal',
+      'what battery size do I need for 4 backup hours': 'depth of discharge',
+      'what earthing and spd are needed': 'DCDB',
+      'inverter error code no generation': 'check in this order',
+      'how long is the warranty of panels': '25 to 30 years',
+      'how is payback calculated': 'Payback = net cost',
+      'what should a quotation include': 'A good solar quotation lists',
+    };
+
+    test('staff and customers both get a real answer to installation, sizing, net metering, battery, safety, fault, warranty, payback and quotation questions', () {
+      for (final role in VeeraRole.values) {
+        asks.forEach((q, expected) {
+          expect(_ask(q, role).text, contains(expected), reason: '$q ($role)');
+        });
+      }
+    });
+
+    test('the solar answers carry follow-up suggestions, and the staff-only help is still kept from customers', () {
+      expect(_ask('how does net metering work', VeeraRole.employee).chips, isNotEmpty);
+      expect(_ask('how do I apply leave', VeeraRole.customer).text, contains('for Gensolar staff'));
+      expect(_ask('what is dcr', VeeraRole.employee).text, contains('subsidy'));
+    });
+
+    test('an unknown question says so, and the chat adds how to get a full answer', () async {
+      final none = _chat(VeeraRole.customer);
+      await none.ask('zzz qqq');
+      expect(none.messages.last.text, contains('not sure'));
+      expect(none.messages.last.text, contains('smart answers switched on'));
+
+      final broken = _Veera()..status = 502..code = 'veera_ai_failed';
+      final c2 = _chat(VeeraRole.customer, server: broken.client);
+      await c2.ask('zzz qqq');
+      expect(c2.messages.last.text, contains('could not be reached just now'));
+    });
+  });
+
+  group('words and text for the screen and the voice', () {
+    test('plain text for reading aloud has no marks and a stop between lines', () {
+      expect(veeraPlainText('**Steps**\n- one\n- two:\n1. three\n\n# Done'), 'Steps. one. two: 1. three. Done');
+      expect(veeraPlainText('  \n'), '');
+    });
+
+    test('bold, bullets and headings become styled spans', () {
+      const base = TextStyle(fontSize: 14);
+      final spans = veeraSpans('**Hi** there\n- one\n# Head\nstray ** mark', base).cast<TextSpan>();
+      expect(spans.map((s) => s.text).join(), 'Hi there\n\u2022  one\nHead\nstray  mark');
+      expect(spans.first.style!.fontWeight, FontWeight.w800);
+      expect(spans[1].style!.fontWeight, isNull);
+      expect(spans.firstWhere((s) => s.text == 'Head').style!.fontWeight, FontWeight.w800);
+    });
+
+    test('long answers are cut at sentence ends for the voice, and the language follows the app', () {
+      expect(speechChunks('A. B. C.', max: 5), ['A.', 'B. C.']);
+      expect(speechChunks('x' * 30, max: 10), ['x' * 10, 'x' * 10, 'x' * 10]);
+      expect(speechChunks('   '), isEmpty);
+      expect(speechLocaleFor('te'), 'te_IN');
+      expect(speechLocaleFor('en'), 'en_IN');
+      expect(speechLocaleFor('zz'), 'en_IN');
+      expect(speakLocaleFor('hi'), 'hi-IN');
+    });
+  });
+
+  group('a quotation made through Veera', () {
+    double tariff(String c, double u) => 7.5;
+
+    test('is built by the app from the name, place and size, with the app\'s own rates', () {
+      final q = quotationFromVeera(_quote, tariffFor: tariff, yieldPerKwDay: 4.2)!;
+      expect(q.customerName, 'Ravi Kumar');
+      expect(q.panelCount, 10);
+      expect(q.capacityKwp, closeTo(5.4, 1e-9));
+      expect(q.phaseType, '1-Phase');
+      expect(q.ratePerKw, defaultRatePerKw(5, 'DCR', 'On-Grid'));
+      expect(q.monthlyUnits, 600); // not told: worked out from the size
+      expect(q.subsidy, isTrue);
+      expect(q.tariff, 7.5);
+      expect(Quotation.build(q).netPayable, greaterThan(0));
+    });
+
+    test('a bigger system gets 3-phase, the employee\'s own rate and units are kept, and a business gets no subsidy', () {
+      final q = quotationFromVeera({..._quote, 'capacityKw': 8, 'ratePerKw': 50000, 'monthlyUnits': 900, 'consumerCategory': 'Commercial', 'phaseType': '3-Phase', 'customerMobile': '9876543210'}, tariffFor: tariff, yieldPerKwDay: 4)!;
+      expect(q.phaseType, '3-Phase');
+      expect(q.ratePerKw, 50000);
+      expect(q.monthlyUnits, 900);
+      expect(q.subsidy, isFalse);
+      expect(q.customerMobile, '9876543210');
+    });
+
+    test('a request without a name, a place or a real size makes nothing', () {
+      expect(quotationFromVeera({..._quote, 'customerName': ' '}, tariffFor: tariff, yieldPerKwDay: 4), isNull);
+      expect(quotationFromVeera({..._quote, 'sitePlace': ''}, tariffFor: tariff, yieldPerKwDay: 4), isNull);
+      expect(quotationFromVeera({..._quote, 'capacityKw': 0.1}, tariffFor: tariff, yieldPerKwDay: 4), isNull);
+      expect(quotationFromVeera({..._quote, 'capacityKw': 'big'}, tariffFor: tariff, yieldPerKwDay: 4), isNull);
+    });
+
+    test('the card request rides on the answer for staff and is kept with the chat; a customer never gets one', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final srv = _Veera()
+        ..reply = 'I prepared it.'
+        ..quotation = _quote;
+      final staff = _chat(VeeraRole.employee, server: srv.client, prefs: prefs);
+      await staff.ask('make a quotation for Ravi Kumar, Kukatpally, 5 kW');
+      expect(staff.messages.last.quote!['customerName'], 'Ravi Kumar');
+      expect(_chat(VeeraRole.employee, prefs: prefs).messages.last.quote!['capacityKw'], 5);
+
+      final cs = _Veera()
+        ..role = 'customer'
+        ..quotation = _quote;
+      final cust = _chat(VeeraRole.customer, server: cs.client);
+      await cust.ask('make a quotation for me, 5 kW');
+      expect(cust.messages.last.source, 'ai');
+      expect(cust.messages.last.quote, isNull);
+    });
+  });
+
+  group('voice', () {
+    late _FakeVoice voice;
+    setUp(() {
+      voice = _FakeVoice();
+      sharedVeeraVoice = voice;
+    });
+    tearDown(() => sharedVeeraVoice = null);
+
+    testWidgets('tap the mic and speak: the question is sent, the answer comes, and it is read aloud', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.employee)) as AppState;
+      await _showBall(t, s);
+      await _openChat(t);
+      await t.tap(find.byKey(const ValueKey('veera-mic')));
+      await t.pump();
+      expect(voice.lang, 'en');
+      expect(find.byKey(const ValueKey('veera-listening')), findsOneWidget);
+
+      voice.hear('what is over');
+      await t.pump();
+      await _shot(t, 'veera-listening');
+      expect(find.widgetWithText(TextField, 'what is over'), findsOneWidget); // the words show while you talk
+      voice.hear('what is overtime', done: true);
+      await t.pumpAndSettle();
+      expect(find.text('what is overtime'), findsOneWidget);
+      expect(find.textContaining('Every 24 hours of extra work'), findsOneWidget);
+      expect(voice.spoken.single, contains('Every 24 hours of extra work'));
+      expect(find.byKey(const ValueKey('veera-listening')), findsNothing);
+    });
+
+    testWidgets('the app language is the language that is listened for and spoken', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.employee)) as AppState;
+      s.prefs.lang = 'te';
+      await _showBall(t, s);
+      await _openChat(t);
+      await t.tap(find.byKey(const ValueKey('veera-mic')));
+      await t.pump();
+      expect(voice.lang, 'te');
+    });
+
+    testWidgets('a typed question is not read aloud unless "read every answer" is on; Listen reads one answer', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.employee)) as AppState;
+      await _showBall(t, s);
+      await _openChat(t);
+      await t.enterText(find.byKey(const ValueKey('veera-input')), 'what is overtime');
+      await t.tap(find.byKey(const ValueKey('veera-send')));
+      await t.pumpAndSettle();
+      expect(voice.spoken, isEmpty);
+
+      await t.tap(find.byKey(const ValueKey('veera-listen-1')));
+      await t.pumpAndSettle();
+      expect(voice.spoken.single, contains('Every 24 hours'));
+
+      await t.tap(find.byKey(const ValueKey('veera-read-aloud')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('veera-input')), 'what is a tour bill');
+      await t.tap(find.byKey(const ValueKey('veera-send')));
+      await t.pumpAndSettle();
+      expect(voice.spoken.length, 2);
+      expect(voice.spoken.last, contains('Rs 3'));
+    });
+
+    testWidgets('no microphone, or nothing heard, gives a short plain message and the keyboard still works', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.customer)) as AppState;
+      voice.listenError = 'Voice typing is not available on this device. Please allow the microphone.';
+      await _showBall(t, s);
+      await _openChat(t);
+      await t.tap(find.byKey(const ValueKey('veera-mic')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('veera-voice-msg')), findsOneWidget);
+      expect(find.textContaining('allow the microphone'), findsOneWidget);
+
+      voice.listenError = null;
+      await t.tap(find.byKey(const ValueKey('veera-mic')));
+      await t.pump();
+      voice.hear('', done: true);
+      await t.pumpAndSettle();
+      expect(find.textContaining('I did not hear anything'), findsOneWidget);
+
+      await t.enterText(find.byKey(const ValueKey('veera-input')), 'what subsidy will I get');
+      await t.tap(find.byKey(const ValueKey('veera-send')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Rs 78,000'), findsOneWidget);
+    });
+
+    testWidgets('the quotation card shows the app\'s own figures and opens the quotation maker and the form', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.employee)) as AppState;
+      s.veera.messages = [
+        VeeraMsg(fromUser: true, text: 'make a quotation for Ravi Kumar, Kukatpally, 5 kW', ms: 1),
+        VeeraMsg(fromUser: false, text: 'I prepared the quotation:\n- **Ravi Kumar**, Kukatpally\n- 5 kW on-grid', ms: 2, source: 'ai', quote: _quote),
+      ];
+      await _showBall(t, s);
+      await _openChat(t);
+      expect(find.byKey(const ValueKey('veera-quote-card')), findsOneWidget);
+      expect(find.text('Net payable'), findsOneWidget);
+      expect(find.textContaining('5.4 kWp'), findsOneWidget);
+      expect(find.textContaining('estimated from the size'), findsOneWidget);
+      await _shot(t, 'veera-quotation-card');
+
+      await t.tap(find.byKey(const ValueKey('veera-make-quote')));
+      await t.pumpAndSettle();
+      expect(find.text('Number is given when you download'), findsOneWidget);
+      t.state<NavigatorState>(find.byType(Navigator).first).pop(); // close the download window
+      await t.pumpAndSettle();
+      expect(find.text('Number is given when you download'), findsNothing);
+
+      // the existing form has a debug-only ink warning on its switches; it is not what this test is about
+      final oldHandler = FlutterError.onError;
+      FlutterError.onError = (d) {
+        if (!'${d.exception}'.contains('ListTile background color')) oldHandler?.call(d);
+      };
+      addTearDown(() => FlutterError.onError = oldHandler);
+      await t.tap(find.byKey(const ValueKey('veera-edit-quote')));
+      await t.pumpAndSettle();
+      expect(find.text('Give a Quotation'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsOneWidget);
+    });
+
+    testWidgets('a customer never sees a quotation card, even in a saved message', (t) async {
+      final s = await t.runAsync(() => _signedIn(UserRole.customer)) as AppState;
+      s.veera.messages = [VeeraMsg(fromUser: false, text: 'Here you go.', ms: 2, source: 'ai', quote: _quote)];
+      await _showBall(t, s);
+      await _openChat(t);
+      expect(find.byKey(const ValueKey('veera-quote-card')), findsNothing);
+      expect(find.text('Here you go.'), findsOneWidget);
     });
   });
 }

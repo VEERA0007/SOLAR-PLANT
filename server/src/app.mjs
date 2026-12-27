@@ -11,7 +11,7 @@ import { buildDataWorkbook, buildSalaryWorkbook, istMonth, loadAll, salarySheetF
 import { isMonth } from './salary.mjs';
 import { newPlantId, plantForAdmin, plantForPhone, plantKey, sanitizePlant } from './plants.mjs';
 import { DOC_MIME, MAX_DOCS_PER_LEAD, MAX_FILES_PER_ITEM, PHASES, STATES, cleanFileName, cleanState, detectDocument, effectiveLists, sanitizeDocItems } from './docs.mjs';
-import { MAX_MESSAGE_CHARS, askClaude, cleanTurns, systemPromptFor } from './veera.mjs';
+import { MAX_MESSAGE_CHARS, askClaude, cleanTurns, systemPromptFor, toolsFor } from './veera.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, '..', 'public');
@@ -329,7 +329,7 @@ export function createApp({ config, db, store, verifier, now = () => Date.now(),
     if (method === 'POST' && p === '/api/veera') {
       const user = await authUser(req);
       if (!config.anthropicApiKey) throw new HttpError(503, 'veera_ai_off', 'Veera answers from the app only for now.');
-      limit('veera:' + user.mobile, 12, 60000);
+      limit('veera:' + user.mobile, 15, 60000);
       const body = await readJsonBody(req);
       const message = String(body.message ?? '').trim();
       if (!message) throw new HttpError(400, 'empty_message', 'Type a question first.');
@@ -340,14 +340,15 @@ export function createApp({ config, db, store, verifier, now = () => Date.now(),
       const count = used && used.day === day ? used.n : 0;
       if (count >= config.veeraDailyLimit) throw new HttpError(429, 'veera_daily_limit', 'Veera has answered a lot today. Please try again tomorrow, or use the app\'s own help.');
       veeraUse.set(user.mobile, { day, n: count + 1 });
-      let reply;
+      let answer;
       try {
-        reply = await askClaude({ apiKey: config.anthropicApiKey, model: config.veeraModel, system: systemPromptFor(user), turns: cleanTurns(body.history, message), fetchFn: veeraFetch });
+        answer = await askClaude({ apiKey: config.anthropicApiKey, model: config.veeraModel, system: systemPromptFor(user), turns: cleanTurns(body.history, message), tools: toolsFor(user), fetchFn: veeraFetch });
       } catch (e) {
         veeraUse.set(user.mobile, { day, n: count }); // a failed try does not count
         throw new HttpError(502, 'veera_ai_failed', 'Veera could not reach the AI just now.');
       }
-      return send(res, 200, { ok: true, reply, role: user.role === 'customer' ? 'customer' : 'employee', source: 'ai' });
+      // a quotation request only ever goes to staff (toolsFor gives customers no tool)
+      return send(res, 200, { ok: true, reply: answer.text, role: user.role === 'customer' ? 'customer' : 'employee', source: 'ai', ...(answer.quotation ? { quotation: answer.quotation } : {}) });
     }
 
     if (method === 'POST' && p === '/api/quote-number') {

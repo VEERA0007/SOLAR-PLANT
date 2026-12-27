@@ -97,8 +97,18 @@ never receives staff answers and the other way round.
 - **Built-in answers** need nothing. They work on the phone, even with no network, and cost nothing.
 - **Real AI (optional).** Put `ANTHROPIC_API_KEY=...` in `.env` (key from https://console.anthropic.com, pay per use)
   and restart. Open questions then go through this laptop to Claude. The key never leaves this laptop.
-  `VEERA_MODEL` picks the model (small and cheap by default) and `VEERA_DAILY_LIMIT` caps the answers one
-  person can get a day (60 by default). If the AI cannot be reached the app falls back to its built-in answer.
+  `VEERA_MODEL` picks the model (small and cheap by default; for deeper answers try `claude-sonnet-5-5`) and
+  `VEERA_DAILY_LIMIT` caps the answers one person can get a day (120 by default). If the AI cannot be reached the
+  app falls back to its built-in answer.
+- **Full answers.** With the AI on, Veera answers like a solar engineer: installation steps, sizing, net metering,
+  batteries, earthing and protection, faults, warranty and payback, in the language the person writes in. Without
+  the AI the app still answers the common ones from its own built-in help, in shorter form.
+- **Quotations by chat (staff only).** A salesperson can say "make a quotation for Ravi Kumar, Kukatpally, 5 kW".
+  The AI only collects the details (name, place, size and a few choices). The app builds the quotation itself with
+  its own rates and shows a card with a **Make PDF / Word** button, so the AI never writes a price. Customers never
+  get this.
+- **Voice.** The mic button turns speech into text and the speaker button reads answers aloud, in the language
+  chosen in Settings. This is done by the phone itself; no audio comes to this laptop.
 - Questions about a person's own figures (leave balance, today's attendance, leads and documents) are answered
   on the phone from the phone's own data and are never sent to the AI.
 - The AI is told only the app's help text for that person's kind (staff, manager or customer). It is never given
