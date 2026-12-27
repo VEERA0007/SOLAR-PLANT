@@ -21,6 +21,7 @@ class DirectUscSource implements UscSource {
     String? captcha,
     String? captchaId,
     String? mobile,
+    UscConnection connection = UscConnection.lt,
   }) async {
     final res = await BackendService.fetchUscBill(
       rawBaseUrl: '',
@@ -45,17 +46,22 @@ class DirectUscSource implements UscSource {
       throw UscMobileRequired(res.message ?? '${discom.code} needs the mobile number linked to this USC. Type it below and tap Fetch again.');
     }
     if (!res.ok && res.history.isEmpty && res.avgMonthlyUnits <= 0 && res.avgMonthlyBill <= 0) {
-      throw UscException(res.error ?? res.message ?? 'Could not fetch bill for USC $usc.');
+      final why = res.error ?? res.message ?? 'Could not fetch bill for USC $usc.';
+      // The public lookups are built for LT numbers. An HT number that is not found there is on the HT bill page.
+      if (connection == UscConnection.ht) {
+        throw UscException('$why HT bills are on the ${discom.code} HT bill page. Open it with the link below and paste the rows here.');
+      }
+      throw UscException(why);
     }
 
-    final source = res.sourceLabel ?? '';
     return recordFromResult(
       res,
       usc: usc,
       discom: discom,
       fetchedAt: DateTime.now(),
       // The pay-gateway lookups return a rupee amount only. The units are worked out from it.
-      unitsEstimated: source.contains('Pay Gateway'),
+      unitsEstimated: res.unitsEstimated,
+      connection: connection,
     );
   }
 
@@ -67,6 +73,7 @@ class DirectUscSource implements UscSource {
     required UscDiscom discom,
     required DateTime fetchedAt,
     bool unitsEstimated = false,
+    UscConnection connection = UscConnection.lt,
   }) {
     final withKey = <int, UscMonth>{};
     final unnamed = <UscMonth>[];
@@ -103,6 +110,10 @@ class DirectUscSource implements UscSource {
       sourceLabel: res.sourceLabel ?? '',
       unitsEstimated: unitsEstimated,
       category: res.category,
+      // What the portal says about itself wins over what was picked on the screen.
+      connection: connectionTypeFrom(res.category) ?? connection,
+      loadKw: res.contractedLoadKw,
+      phase: res.phaseType,
     );
   }
 }
