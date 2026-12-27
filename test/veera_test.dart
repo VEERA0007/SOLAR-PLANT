@@ -569,8 +569,9 @@ void main() {
       await t.tap(find.byKey(const ValueKey('veera-make-quote')));
       await t.pumpAndSettle();
       expect(find.text('Number is given when you download'), findsOneWidget);
-      await t.tapAt(const Offset(200, 20)); // close the sheet
+      t.state<NavigatorState>(find.byType(Navigator).first).pop(); // close the download window
       await t.pumpAndSettle();
+      expect(find.text('Number is given when you download'), findsNothing);
 
       await t.tap(find.byKey(const ValueKey('veera-edit-quote')));
       await t.pumpAndSettle();
