@@ -138,6 +138,7 @@ class _VeeraSheetState extends State<VeeraSheet> {
     _chat.addListener(_changed);
     _chat.onReply = _onReply;
     _voice.listening.addListener(_listeningChanged);
+    _jumpToEnd(); // open on the newest message, not the top of a long chat
   }
 
   @override
@@ -150,6 +151,15 @@ class _VeeraSheetState extends State<VeeraSheet> {
     _text.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Jumps to the newest message. A long list only knows its true length after it has been laid out, so it jumps twice.
+  void _jumpToEnd([int pass = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      if (pass < 1) _jumpToEnd(pass + 1);
+    });
   }
 
   void _changed() {
