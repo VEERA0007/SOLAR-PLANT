@@ -118,6 +118,14 @@ Future<void> _press(WidgetTester t, Finder label) async {
   await t.pump(const Duration(milliseconds: 300));
 }
 
+/// Scrolls the page so [f] is at the top of the screen, so a screenshot shows it.
+Future<void> _scrollTo(WidgetTester t, Finder f) async {
+  // With no duration the page jumps straight there.
+  Scrollable.ensureVisible(t.element(f.first), alignment: 0.0);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 50));
+}
+
 Finder get _uscField => find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Enter USC number');
 
 Widget _shell(Widget child) => RepaintBoundary(
@@ -286,6 +294,9 @@ void main() {
     expect(find.text('Oct 2026'), findsOneWidget, reason: 'one row in the bill list');
     expect(find.text('Hide 1-Mo DISCOM Bills'), findsOneWidget);
     await _shot(t, 'usc-picker-one-month');
+    await _scrollTo(t, find.text('USC #110420138'));
+    await _shot(t, 'usc-results-one-month');
+    await _scrollTo(t, find.byKey(const ValueKey('year-chip-11')));
 
     // A second month: Oct and Nov, average of 300 and 310.
     await t.tap(find.byKey(const ValueKey('year-chip-11')));
@@ -295,6 +306,9 @@ void main() {
     expect(find.text('305 kWh'), findsOneWidget);
     expect(find.text('Hide 2-Mo DISCOM Bills'), findsOneWidget);
     await _shot(t, 'usc-picker-two-months');
+    await _scrollTo(t, find.text('USC #110420138'));
+    await _shot(t, 'usc-results-two-months');
+    await _scrollTo(t, find.byKey(const ValueKey('year-last3')));
 
     // Last 3 months, and Synced hands over only those months.
     await t.tap(find.byKey(const ValueKey('year-last3')));
@@ -328,6 +342,7 @@ void main() {
     expect(find.descendant(of: details, matching: find.textContaining('LT (Low Tension)')), findsOneWidget);
     // Above the average cards.
     expect(t.getTopLeft(details).dy < t.getTopLeft(find.text('12-Mo Verified Avg Units')).dy, isTrue);
+    await _scrollTo(t, find.text('USC #110420138'));
     await _shot(t, 'usc-details-block');
   });
 
@@ -345,6 +360,8 @@ void main() {
     expect(find.descendant(of: details, matching: find.text('AP Consumer')), findsOneWidget);
     expect(find.descendant(of: details, matching: find.text('Not shown by APEPDCL')), findsNWidgets(2));
     expect(find.textContaining('No bill yet for: Dec 2025'), findsOneWidget);
+    await _scrollTo(t, find.text('USC #1234567890123'));
+    await _shot(t, 'usc-apepdcl-details-missing');
   });
 
   testWidgets('months saved for the same USC are kept when it is fetched again', (t) async {

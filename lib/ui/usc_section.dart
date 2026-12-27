@@ -37,7 +37,6 @@ class UscSection extends StatefulWidget {
   State<UscSection> createState() => _UscSectionState();
 }
 
-const _monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const _monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// Short state chip label as in the screens: TG, AP, OD, CHD.
@@ -47,8 +46,6 @@ String stateChipLabel(UscRegion r) => switch (r) {
       UscRegion.odisha => 'OD',
       UscRegion.chhattisgarh => 'CHD',
     };
-
-String _monthLabel(DateTime d) => '${_monthShort[d.month - 1]} ${d.year}';
 
 Widget uscPill(String text, Color c, {bool solid = false}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
@@ -509,20 +506,27 @@ class _UscSectionState extends State<UscSection> {
           _resetPick();
         }),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           decoration: BoxDecoration(
             color: on ? C.chipBlue : C.card,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: on ? C.blue : C.line, width: on ? 1.6 : 1),
           ),
-          child: Text('${c.code} (${c.label})', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? C.blue : C.text)),
+          child: Text('${c.code} · ${c.label}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? C.blue : C.text)),
         ),
       );
     }
 
-    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      Text('Connection:', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 13)),
-      for (final c in UscConnection.values) chip(c),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Connection', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 13)),
+      const SizedBox(height: 6),
+      Row(children: [
+        for (var i = 0; i < UscConnection.values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: chip(UscConnection.values[i])),
+        ],
+      ]),
     ]);
   }
 
