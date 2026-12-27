@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -94,11 +97,24 @@ class _FakeVoice implements VeeraVoice {
 VeeraChat _chat(VeeraRole role, {ServerClient? server, VeeraFacts facts = const {}, bool manager = false, SharedPreferences? prefs}) =>
     VeeraChat(role: role, prefs: prefs, isManager: () => manager, facts: () => facts, aiServer: () => server);
 
+final _shotKey = GlobalKey();
+
+/// Pictures of the chat for review (CI puts everything in `screenshots/` on the review branch).
+Future<void> _shot(WidgetTester t, String name) async {
+  final dir = Directory('screenshots')..createSync(recursive: true);
+  await t.runAsync(() async {
+    final b = _shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final img = await b.toImage(pixelRatio: 1.5);
+    final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    File('${dir.path}/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
 Future<void> _showBall(WidgetTester t, AppState s) async {
   t.view.physicalSize = const Size(412, 915);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  await t.pumpWidget(MaterialApp(theme: buildTheme(false), home: Scaffold(body: VeeraOverlay(state: s, child: const Center(child: Text('the page'))))));
+  await t.pumpWidget(RepaintBoundary(key: _shotKey, child: MaterialApp(theme: buildTheme(false), home: Scaffold(body: VeeraOverlay(state: s, child: const Center(child: Text('the page')))))));
   await t.pump();
 }
 
@@ -489,6 +505,7 @@ void main() {
 
       voice.hear('what is over');
       await t.pump();
+      await _shot(t, 'veera-listening');
       expect(find.widgetWithText(TextField, 'what is over'), findsOneWidget); // the words show while you talk
       voice.hear('what is overtime', done: true);
       await t.pumpAndSettle();
@@ -565,6 +582,7 @@ void main() {
       expect(find.text('Net payable'), findsOneWidget);
       expect(find.textContaining('5.4 kWp'), findsOneWidget);
       expect(find.textContaining('estimated from the size'), findsOneWidget);
+      await _shot(t, 'veera-quotation-card');
 
       await t.tap(find.byKey(const ValueKey('veera-make-quote')));
       await t.pumpAndSettle();
