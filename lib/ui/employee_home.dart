@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import '../core/attendance_logic.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/fleet.dart';
 import '../core/live_location.dart';
+import '../core/reminders.dart';
 import '../core/store.dart';
 import 'emp_approvals.dart';
 import 'emp_attendance.dart';
@@ -13,6 +15,7 @@ import 'emp_quick_estimate.dart';
 import 'brand.dart';
 import 'emp_quotation.dart';
 import 'live_location_page.dart';
+import 'online_ring.dart';
 import 'om_alerts.dart';
 import 'photo.dart';
 import 'profile_dialog.dart';
@@ -94,6 +97,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
     final open = emp.open;
     final today = dayKey(_now);
     final openLeads = emp.leads.where((l) => l.stage != 'Won' && l.stage != 'Lost').length;
+    final dueLeads = dueFollowUps(emp.leads, _now).length;
     final quotesThisMonth = emp.quotes.where((q) {
       final d = DateTime.fromMillisecondsSinceEpoch(q.createdMs);
       return d.year == _now.year && d.month == _now.month;
@@ -133,11 +137,15 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
             Row(children: [
               GestureDetector(
                 onTap: () => showProfileDialog(context, s),
-                child: CircleAvatar(
-                  radius: 28,
-                  backgroundColor: ink.withValues(alpha: .18),
-                  backgroundImage: img,
-                  child: img == null ? Icon(Icons.person, color: ink, size: 30) : null,
+                // green while checked in, red when not checked in or after check-out (drawn outside the photo)
+                child: OnlineRing(
+                  online: isOnline(emp),
+                  child: CircleAvatar(
+                    radius: 28,
+                    backgroundColor: ink.withValues(alpha: .18),
+                    backgroundImage: img,
+                    child: img == null ? Icon(Icons.person, color: ink, size: 30) : null,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -244,7 +252,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
               color: C.purple,
               title: 'Leads',
               sub: 'Follow up and convert',
-              stat: '$openLeads open',
+              stat: dueLeads > 0 ? '$openLeads open · $dueLeads due' : '$openLeads open',
               onTap: () => _go(LeadsPage(state: s)),
             ),
             _Tool(

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'lead_docs.dart';
+import 'project.dart';
 
 String dayKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -205,6 +206,17 @@ class Lead {
   int updatedMs;
   /// Papers kept in this lead (the checklist depends on [state]). The server keeps the master list.
   List<LeadDoc> docs;
+
+  /// Follow-up reminder: when to contact this customer next (epoch ms, 0 = no reminder) and what for.
+  int followUpMs;
+  String followUpNote;
+
+  /// Project status the customer sees: how many of [kProjectSteps] are finished, a note for the customer, when it last
+  /// changed, and the log of changes (so each step shows the day it was done).
+  int projectDone;
+  String projectNote;
+  int projectUpdatedMs;
+  List<ProjectLogEntry> projectLog;
   Lead({
     required this.id,
     required this.name,
@@ -218,13 +230,35 @@ class Lead {
     required this.createdMs,
     int? updatedMs,
     List<LeadDoc>? docs,
+    this.followUpMs = 0,
+    this.followUpNote = '',
+    this.projectDone = 0,
+    this.projectNote = '',
+    this.projectUpdatedMs = 0,
+    List<ProjectLogEntry>? projectLog,
   })  : updatedMs = updatedMs ?? createdMs,
-        docs = docs ?? [];
+        docs = docs ?? [],
+        projectLog = projectLog ?? [];
+
+  /// Moves the project to [done] finished steps and records it, with a note for the customer.
+  void setProject(int done, String note, int nowMs) {
+    projectDone = done.clamp(0, kProjectSteps.length);
+    projectNote = note.trim();
+    projectUpdatedMs = nowMs;
+    projectLog.add(ProjectLogEntry(projectDone, nowMs, projectNote));
+    if (projectLog.length > 40) projectLog = projectLog.sublist(projectLog.length - 40);
+  }
+
+  /// A project that has been started (at least one step done, or the lead is Won) is listed for the customer.
+  bool get hasProject => projectUpdatedMs > 0;
 
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'mobile': mobile, 'address': address, 'state': state, 'source': source, 'stage': stage,
         'notes': notes, 'kwp': kwp, 'createdMs': createdMs, 'updatedMs': updatedMs,
         'docs': docs.map((d) => d.toJson()).toList(),
+        'followUpMs': followUpMs, 'followUpNote': followUpNote,
+        'projectDone': projectDone, 'projectNote': projectNote, 'projectUpdatedMs': projectUpdatedMs,
+        'projectLog': projectLog.map((e) => e.toJson()).toList(),
       };
 
   /// What is sent to the server: the papers have their own calls, so they are left out.
@@ -232,6 +266,8 @@ class Lead {
 
   factory Lead.fromJson(Map<String, dynamic> j) {
     final raw = j['docs'];
+    final rawLog = j['projectLog'];
+    final log = rawLog is List ? rawLog.whereType<Map>().map((e) => ProjectLogEntry.fromJson(e.cast<String, dynamic>())).toList() : <ProjectLogEntry>[];
     return Lead(
       id: (j['id'] as String?) ?? '',
       name: (j['name'] as String?) ?? '',
@@ -245,6 +281,12 @@ class Lead {
       createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
       updatedMs: (j['updatedMs'] as num?)?.toInt(),
       docs: raw is List ? raw.whereType<Map>().map((e) => LeadDoc.fromJson(e.cast<String, dynamic>())).where((d) => d.id.isNotEmpty).toList() : null,
+      followUpMs: (j['followUpMs'] as num?)?.toInt() ?? 0,
+      followUpNote: (j['followUpNote'] as String?) ?? '',
+      projectDone: ((j['projectDone'] as num?)?.toInt() ?? 0).clamp(0, kProjectSteps.length),
+      projectNote: (j['projectNote'] as String?) ?? '',
+      projectUpdatedMs: (j['projectUpdatedMs'] as num?)?.toInt() ?? 0,
+      projectLog: log,
     );
   }
 }

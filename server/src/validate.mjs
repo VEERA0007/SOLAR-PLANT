@@ -39,6 +39,17 @@ export function ms(v, fallback = 0) {
   return num(v, MS_MIN, MS_MAX, fallback);
 }
 
+/** How many steps a customer's project has (the app shows the same list). */
+export const PROJECT_STEPS = 8;
+
+function cleanProjectLog(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(-40)
+    .map((e) => ({ done: Math.round(num(e?.done, 0, PROJECT_STEPS, 0)), ms: ms(e?.ms, 0), note: str(e?.note, 400) }))
+    .filter((e) => e.ms > 0);
+}
+
 export const KINDS = ['attendance', 'leaves', 'tours', 'leads', 'quotes'];
 
 export function emptyRecords() {
@@ -195,6 +206,14 @@ export function sanitizeRecord(kind, input) {
         kwp: num(o.kwp, 0, 100000, 0),
         createdMs: ms(o.createdMs, Date.now()),
         updatedMs: ms(o.updatedMs, Date.now()),
+        // follow-up reminder (0 = none)
+        followUpMs: o.followUpMs ? ms(o.followUpMs, 0) : 0,
+        followUpNote: str(o.followUpNote, 300),
+        // project status shown to the customer
+        projectDone: Math.round(num(o.projectDone, 0, PROJECT_STEPS, 0)),
+        projectNote: str(o.projectNote, 400),
+        projectUpdatedMs: o.projectUpdatedMs ? ms(o.projectUpdatedMs, 0) : 0,
+        projectLog: cleanProjectLog(o.projectLog),
       };
     }
     case 'quotes': {

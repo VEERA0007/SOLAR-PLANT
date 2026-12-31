@@ -1,10 +1,12 @@
 import 'dart:io' show File, Directory;
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/accounts.dart' show normalizeMobile;
 import '../core/quotation.dart';
 import 'quotation_content.dart';
 import 'quotation_docx.dart';
@@ -66,4 +68,57 @@ Future<String> downloadQuotationDocx(Quotation q, {bool short = false}) async {
   final file = saved.isNotEmpty ? XFile(saved, mimeType: _docxMime, name: name) : XFile.fromData(bytes, mimeType: _docxMime, name: name);
   await Share.shareXFiles([file], subject: '${q.title} - Gensolar ${short ? 'proposal' : 'quotation'}', text: 'Gensolar ${short ? 'proposal' : 'quotation'} ${q.i.quoteNumber}');
   return saved;
+}
+
+/// The words that go with the file on WhatsApp.
+String whatsAppMessage(Quotation q, {required bool proposal}) {
+  final i = q.i;
+  final b = StringBuffer('Dear ${i.customerName.isEmpty ? 'Sir/Madam' : i.customerName},\n');
+  b.write('Please find the Gensolar ${proposal ? 'proposal' : 'DPR (detailed quotation)'} for your ${_kwText(q.capacityKwp)} kW rooftop solar plant');
+  if (i.sitePlace.isNotEmpty) b.write(' at ${i.sitePlace}');
+  b.write('.');
+  if (i.quoteNumber.isNotEmpty) b.write('\nReference: ${i.quoteNumber}');
+  final who = [i.preparedBy, if (i.preparedByMobile.isNotEmpty) i.preparedByMobile].where((e) => e.isNotEmpty).join(', ');
+  b.write('\nFor any question, call me.${who.isEmpty ? '' : '\n- $who, Gensolar'}');
+  return b.toString();
+}
+
+String _kwText(double kw) => kw == kw.roundToDouble() ? kw.toStringAsFixed(0) : kw.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+
+/// What happened when the quotation was sent to WhatsApp: the saved copy (phones), and whether the file still has to be
+/// attached by hand (web and computers cannot hand a file to WhatsApp).
+class WhatsAppShareResult {
+  final String savedPath;
+  final bool attachByHand;
+  const WhatsAppShareResult(this.savedPath, {this.attachByHand = false});
+}
+
+typedef WhatsAppSharer = Future<WhatsAppShareResult> Function(Quotation q, {required bool proposal});
+
+/// Builds the chosen PDF, a Proposal (short) or the DPR (full), and gives it to WhatsApp.
+///
+/// On a phone the share sheet opens with the PDF and the message, and the person picks WhatsApp and the customer. On
+/// the web and on computers the PDF is saved and the customer's WhatsApp chat is opened with the message, and the person
+/// attaches the saved file. Tests replace this to avoid opening real apps.
+WhatsAppSharer whatsAppSharer = shareQuotationOnWhatsApp;
+
+Future<WhatsAppShareResult> shareQuotationOnWhatsApp(Quotation q, {required bool proposal}) async {
+  final bytes = await quotationPdfBytes(q, short: proposal);
+  final name = '${q.fileBase}_${proposal ? 'Proposal' : 'DPR'}.pdf';
+  final saved = await _keep(name, bytes);
+  final text = whatsAppMessage(q, proposal: proposal);
+  final phone = normalizeMobile(q.i.customerMobile);
+  final phone91 = phone.length == 10 ? '91$phone' : '';
+  final phoneShare = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  if (phoneShare) {
+    final file = saved.isNotEmpty ? XFile(saved, mimeType: 'application/pdf', name: name) : XFile.fromData(bytes, mimeType: 'application/pdf', name: name);
+    await Share.shareXFiles([file], subject: '${q.title} - Gensolar ${proposal ? 'proposal' : 'DPR'}', text: text);
+    return WhatsAppShareResult(saved);
+  }
+  await Printing.sharePdf(bytes: bytes, filename: name);
+  final link = Uri.parse(phone91.isEmpty ? 'https://wa.me/?text=${Uri.encodeComponent(text)}' : 'https://wa.me/$phone91?text=${Uri.encodeComponent(text)}');
+  try {
+    await launchUrl(link, mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  return WhatsAppShareResult(saved, attachByHand: true);
 }

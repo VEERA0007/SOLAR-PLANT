@@ -182,6 +182,64 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     }
   }
 
+  /// Asks Proposal or DPR, then sends that version to WhatsApp.
+  Future<void> _whatsapp() async {
+    if (!_check()) return;
+    final proposal = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: C.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (_) => _KindPicker(suggestProposal: widget.short),
+    );
+    if (proposal == null || !mounted) return;
+    if (q.quoteNumber.isEmpty) {
+      setState(() {
+        busy = true;
+        msg = 'Getting the quotation number...';
+        msgErr = false;
+      });
+      q.quoteNumber = await s.issueQuoteNumber();
+      if (!mounted) return;
+    }
+    final quote = Quotation.build(q);
+    setState(() {
+      busy = true;
+      msg = proposal ? 'Preparing the Proposal...' : 'Preparing the DPR...';
+      msgErr = false;
+    });
+    try {
+      final r = await whatsAppSharer(quote, proposal: proposal);
+      s.emp.addQuote(QuoteRec(
+        id: q.quoteNumber,
+        number: q.quoteNumber,
+        title: quote.title,
+        customer: q.customerName,
+        mobile: q.customerMobile,
+        place: q.sitePlace,
+        kwp: quote.capacityKwp,
+        net: quote.netPayable,
+        createdMs: DateTime.now().millisecondsSinceEpoch,
+        data: q.toJson(),
+      ));
+      await _keepInLead(r.savedPath, false);
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        msgErr = false;
+        msg = r.attachByHand
+            ? 'The ${proposal ? 'Proposal' : 'DPR'} PDF is saved. WhatsApp is open with the message. Attach the saved PDF there and send.'
+            : 'The ${proposal ? 'Proposal' : 'DPR'} is ready. Choose WhatsApp, then the customer, and send.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        busy = false;
+        msgErr = true;
+        msg = 'Could not prepare the file: $e';
+      });
+    }
+  }
+
   Widget _row(String k, String v, {bool bold = false, Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(children: [
@@ -294,9 +352,73 @@ class _QuotationSheetState extends State<_QuotationSheet> {
               ),
             ),
           ]),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            key: const ValueKey('quote-whatsapp'),
+            onPressed: busy ? null : _whatsapp,
+            icon: const Icon(Icons.send_rounded, size: 20),
+            label: const Text('Share on WhatsApp', style: TextStyle(fontWeight: FontWeight.w800)),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+          ),
           const SizedBox(height: 8),
           Text(widget.short ? '5-page proposal: cover, proposal page, price schedule, scope and closing page. PDF and Word carry the same numbers.' : '7-page quotation: your cover page, then 6 pages on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
         ],
+      ),
+    );
+  }
+}
+
+/// "What do you want to send?" Proposal (short) or DPR (full). The one that fits where the person came from is marked.
+class _KindPicker extends StatelessWidget {
+  final bool suggestProposal;
+  const _KindPicker({required this.suggestProposal});
+
+  Widget _tile(BuildContext context, {required Key k, required IconData icon, required String title, required String sub, required bool proposal, required bool suggested}) {
+    return InkWell(
+      key: k,
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.pop(context, proposal),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: suggested ? C.orange.withValues(alpha: .08) : C.card2,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: suggested ? C.orange : C.line, width: suggested ? 1.6 : 1),
+        ),
+        child: Row(children: [
+          Container(width: 44, height: 44, decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle), child: Icon(icon, color: C.orange)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                if (suggested) ...[const SizedBox(width: 8), Tag('Suggested', C.orange)],
+              ]),
+              const SizedBox(height: 2),
+              Text(sub, style: TextStyle(color: C.mute, fontSize: 12.5)),
+            ]),
+          ),
+          Icon(Icons.chevron_right, color: C.mute),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Expanded(child: Text('What do you want to send?', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+          ]),
+          const SizedBox(height: 8),
+          _tile(context, k: const ValueKey('wa-proposal'), icon: Icons.description_outlined, title: 'Proposal', sub: 'Short version, 5 pages: cover, proposal, price, scope and closing page.', proposal: true, suggested: suggestProposal),
+          const SizedBox(height: 10),
+          _tile(context, k: const ValueKey('wa-dpr'), icon: Icons.menu_book_outlined, title: 'DPR', sub: 'Full detailed quotation, 7 pages, on the Gensolar letterhead.', proposal: false, suggested: !suggestProposal),
+        ]),
       ),
     );
   }

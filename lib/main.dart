@@ -7,6 +7,7 @@ import 'core/i18n.dart';
 import 'core/phone_auth.dart';
 import 'core/store.dart';
 import 'core/update.dart';
+import 'ui/customer_project_page.dart';
 import 'ui/app_nav.dart';
 import 'ui/appliance_page.dart';
 import 'ui/employee_home.dart';
@@ -167,8 +168,9 @@ class _ShellState extends State<Shell> {
     2: TablerIcons.fridge,
     3: TablerIcons.bolt,
     4: TablerIcons.tool,
+    5: TablerIcons.clipboardCheck,
   };
-  static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
+  static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service', 5: 'project'};
 
   AppState get state => widget.state;
 
@@ -192,6 +194,8 @@ class _ShellState extends State<Shell> {
         return AppliancePage(state: state);
       case 3:
         return InverterTab(state: state);
+      case 5:
+        return CustomerProjectPage(state: state);
       default:
         return ServicePage(state: state);
     }

@@ -5,7 +5,10 @@ import '../core/accounts.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/lead_docs.dart';
+import '../core/project.dart';
+import '../core/reminders.dart';
 import '../core/store.dart';
+import 'emp_project_sheet.dart';
 import 'emp_quotation.dart';
 import 'lead_documents_page.dart';
 import 'theme.dart';
@@ -67,8 +70,55 @@ class _LeadsPageState extends State<LeadsPage> {
     );
     if (saved != null) {
       s.emp.upsertLead(saved);
+      // a lead that becomes Won starts the customer's project status at "Order confirmed"
+      if (saved.stage == 'Won' && !saved.hasProject) {
+        saved.setProject(1, '', DateTime.now().millisecondsSinceEpoch);
+        s.emp.upsertLead(saved);
+      }
       if (mounted) toast(context, lead == null ? 'Lead added' : 'Lead updated');
     }
+  }
+
+  /// Clears the reminder once the customer has been followed up.
+  void _followUpDone(Lead l) {
+    l.followUpMs = 0;
+    l.followUpNote = '';
+    s.emp.upsertLead(l);
+    toast(context, 'Follow-up done');
+  }
+
+  /// Moves the reminder to tomorrow 10 AM.
+  void _followUpLater(Lead l) {
+    final n = DateTime.now().add(const Duration(days: 1));
+    l.followUpMs = DateTime(n.year, n.month, n.day, 10).millisecondsSinceEpoch;
+    s.emp.upsertLead(l);
+    toast(context, 'Reminder moved to tomorrow 10:00 AM');
+  }
+
+  /// The reminder of a lead: when, what for, and the two quick actions.
+  Widget _followUpRow(Lead l) {
+    final now = DateTime.now();
+    final st = followUpState(l, now);
+    if (st == FollowUpState.none) return const SizedBox.shrink();
+    final color = st == FollowUpState.overdue ? C.red : (st == FollowUpState.today ? C.amber : C.sky);
+    return Container(
+      key: ValueKey('followup-${l.id}'),
+      margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: .5))),
+      child: Row(children: [
+        Icon(Icons.alarm, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(followUpText(l.followUpMs, now), style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13)),
+            if (l.followUpNote.isNotEmpty) Text(l.followUpNote, style: const TextStyle(fontSize: 12.5)),
+          ]),
+        ),
+        TextButton(key: ValueKey('followup-later-${l.id}'), onPressed: () => _followUpLater(l), child: const Text('Tomorrow')),
+        TextButton(key: ValueKey('followup-done-${l.id}'), onPressed: () => _followUpDone(l), child: Text('Done', style: TextStyle(color: C.green, fontWeight: FontWeight.w800))),
+      ]),
+    );
   }
 
   /// The papers of the lead, with how many of the needed ones are in.
@@ -132,9 +182,10 @@ class _LeadsPageState extends State<LeadsPage> {
               builder: (context, _) {
                 final all = s.emp.leads;
                 final q = search.text.trim().toLowerCase();
+                final due = dueFollowUps(all, DateTime.now());
                 final shown = [
-                  for (final l in all)
-                    if ((stage == 'All' || l.stage == stage) && (q.isEmpty || l.name.toLowerCase().contains(q) || l.mobile.contains(q) || l.address.toLowerCase().contains(q))) l
+                  for (final l in (stage == 'Due' ? due : all))
+                    if ((stage == 'All' || stage == 'Due' || l.stage == stage) && (q.isEmpty || l.name.toLowerCase().contains(q) || l.mobile.contains(q) || l.address.toLowerCase().contains(q))) l
                 ];
                 final won = all.where((l) => l.stage == 'Won').length;
                 final open = all.where((l) => l.stage != 'Won' && l.stage != 'Lost').length;
@@ -156,6 +207,17 @@ class _LeadsPageState extends State<LeadsPage> {
                     SizedBox(
                       height: 40,
                       child: ListView(scrollDirection: Axis.horizontal, children: [
+                        if (due.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              key: const ValueKey('filter-due'),
+                              avatar: Icon(Icons.alarm, size: 16, color: stage == 'Due' ? null : C.red),
+                              label: Text('Follow-ups due (${due.length})'),
+                              selected: stage == 'Due',
+                              onSelected: (_) => setState(() => stage = stage == 'Due' ? 'All' : 'Due'),
+                            ),
+                          ),
                         for (final st in ['All', ...kLeadStages])
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
@@ -195,11 +257,18 @@ class _LeadsPageState extends State<LeadsPage> {
                             Text('${l.source}${l.kwp > 0 ? ' · ${fmt1(l.kwp)} kW interest' : ''} · updated ${dateText(DateTime.fromMillisecondsSinceEpoch(l.updatedMs))}', style: TextStyle(color: C.mute, fontSize: 11.5)),
                             if (l.notes.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(l.notes, style: const TextStyle(fontSize: 12.5))),
                             const SizedBox(height: 4),
+                            _followUpRow(l),
                             Row(children: [
                               _Act(Icons.call_outlined, 'Call', () => _open(Uri(scheme: 'tel', path: l.mobile))),
                               _Act(Icons.chat_outlined, 'WhatsApp', () => _open(Uri.parse('https://wa.me/91${normalizeMobile(l.mobile)}'))),
                               _Act(Icons.request_quote_outlined, 'Quotation', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationPage(state: s, lead: l)))),
+                              if (l.stage == 'Won' || l.hasProject) _Act(Icons.timeline, 'Project', () => showProjectSheet(context, s, l), key: ValueKey('project-${l.id}')),
                             ]),
+                            if (l.hasProject)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6, top: 2),
+                                child: Text('Project: ${l.projectDone}/${kProjectSteps.length} steps done${l.projectDone < kProjectSteps.length ? ' · next: ${kProjectSteps[l.projectDone].title}' : ''}', style: TextStyle(color: C.mute, fontSize: 11.5)),
+                              ),
                             _docsRow(l),
                           ]),
                         ),
@@ -219,7 +288,7 @@ class _Act extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _Act(this.icon, this.label, this.onTap);
+  const _Act(this.icon, this.label, this.onTap, {super.key});
   @override
   Widget build(BuildContext context) => Expanded(
         child: TextButton.icon(onPressed: onTap, icon: Icon(icon, size: 18), label: FittedBox(fit: BoxFit.scaleDown, child: Text(label))),
@@ -242,13 +311,56 @@ class _LeadFormState extends State<_LeadForm> {
   late String leadState = kIndianStates.contains(widget.lead?.state) ? widget.lead!.state : (widget.lead == null ? kDefaultLeadState : '');
   late String source = _sources.contains(widget.lead?.source) ? widget.lead!.source : _sources.first;
   late String stage = kLeadStages.contains(widget.lead?.stage) ? widget.lead!.stage : kLeadStages.first;
+  late final followNote = TextEditingController(text: widget.lead?.followUpNote ?? '');
+  late DateTime? followUp = (widget.lead?.followUpMs ?? 0) > 0 ? DateTime.fromMillisecondsSinceEpoch(widget.lead!.followUpMs) : null;
   String error = '';
+
+  Future<void> _pickFollowUp() async {
+    final base = followUp ?? DateTime.now().add(const Duration(days: 1));
+    final d = await showDatePicker(context: context, initialDate: base.isBefore(DateTime.now()) ? DateTime.now() : base, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 730)));
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: base.hour, minute: base.minute));
+    if (t == null || !mounted) return;
+    setState(() => followUp = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+
+  void _quickFollowUp(DateTime at) => setState(() => followUp = at);
+
+  Widget _followUpBlock() {
+    final n = DateTime.now();
+    Widget chip(String label, DateTime at, String key) => ActionChip(key: ValueKey(key), label: Text(label), onPressed: () => _quickFollowUp(at));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const FieldLabel('Follow-up reminder', icon: Icons.alarm),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        chip('In 1 hour', n.add(const Duration(hours: 1)), 'fu-1h'),
+        chip('Tomorrow 10 AM', DateTime(n.year, n.month, n.day + 1, 10), 'fu-tomorrow'),
+        chip('In 3 days', DateTime(n.year, n.month, n.day + 3, 10), 'fu-3d'),
+        ActionChip(key: const ValueKey('fu-pick'), avatar: const Icon(Icons.event, size: 16), label: const Text('Pick date and time'), onPressed: _pickFollowUp),
+      ]),
+      if (followUp != null) ...[
+        const SizedBox(height: 8),
+        Container(
+          key: const ValueKey('fu-chosen'),
+          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+          decoration: BoxDecoration(color: C.chip, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+          child: Row(children: [
+            Icon(Icons.alarm_on, size: 18, color: C.orange),
+            const SizedBox(width: 8),
+            Expanded(child: Text(followUpText(followUp!.millisecondsSinceEpoch, DateTime.now()), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5))),
+            IconButton(key: const ValueKey('fu-clear'), tooltip: 'Remove reminder', onPressed: () => setState(() => followUp = null), icon: const Icon(Icons.close, size: 18)),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        TextField(key: const ValueKey('fu-note'), controller: followNote, maxLength: 120, decoration: plainField().copyWith(hintText: 'What to follow up on (optional)')),
+      ],
+    ]);
+  }
 
   static String trimKw(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
   @override
   void dispose() {
-    for (final c in [name, mobile, address, notes, kwp]) {
+    for (final c in [name, mobile, address, notes, kwp, followNote]) {
       c.dispose();
     }
     super.dispose();
@@ -279,6 +391,12 @@ class _LeadFormState extends State<_LeadForm> {
         kwp: double.tryParse(kwp.text.trim()) ?? 0,
         createdMs: widget.lead?.createdMs ?? now,
         docs: widget.lead?.docs,
+        followUpMs: followUp?.millisecondsSinceEpoch ?? 0,
+        followUpNote: followUp == null ? '' : followNote.text.trim(),
+        projectDone: widget.lead?.projectDone ?? 0,
+        projectNote: widget.lead?.projectNote ?? '',
+        projectUpdatedMs: widget.lead?.projectUpdatedMs ?? 0,
+        projectLog: widget.lead?.projectLog,
       ),
     );
   }
@@ -296,9 +414,10 @@ class _LeadFormState extends State<_LeadForm> {
             IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
           ]),
           const FieldLabel('Customer name', icon: Icons.person_outline),
-          TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: plainField()),
+          TextField(key: const ValueKey('lead-name'), controller: name, textCapitalization: TextCapitalization.words, decoration: plainField()),
           const FieldLabel('Mobile number', icon: Icons.phone_outlined),
           TextField(
+            key: const ValueKey('lead-mobile'),
             controller: mobile,
             keyboardType: TextInputType.phone,
             inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')), LengthLimitingTextInputFormatter(14)],
@@ -344,7 +463,8 @@ class _LeadFormState extends State<_LeadForm> {
           ]),
           const FieldLabel('System size of interest (kW, optional)'),
           TextField(controller: kwp, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))], decoration: plainField()),
-          const FieldLabel('Notes / follow-up'),
+          _followUpBlock(),
+          const FieldLabel('Notes'),
           TextField(controller: notes, maxLines: 3, decoration: plainField()),
           if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: TextStyle(color: C.red, fontWeight: FontWeight.w600))),
           const SizedBox(height: 16),

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'accounts.dart';
+import 'emp_data.dart';
 
 /// Distance in metres between two GPS points (haversine).
 double haversineM(double lat1, double lon1, double lat2, double lon2) {
@@ -32,3 +33,11 @@ CheckClass classifyCheckIn({
   final d = haversineM(lat, lng, officeLat, officeLng);
   return CheckClass(d <= radiusM ? CheckKind.office : CheckKind.field, d);
 }
+
+/// Online or offline, as the welcome card's ring shows it.
+///
+/// Online (green): the employee has checked in, Office Check In or a field check-in with its live photo, and has not
+/// checked out yet. Offline (red): not checked in, or checked out. After a check-out the employee is offline until
+/// the next check-in. It follows the same open session as the "Checked in" strip under the welcome card, so the two
+/// can never disagree.
+bool isOnline(EmpData emp) => emp.open != null;

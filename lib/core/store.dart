@@ -1,6 +1,7 @@
 import 'accounts.dart';
 import 'emp_data.dart';
 import 'phone_auth.dart';
+import 'project.dart';
 import 'photo_io.dart';
 import 'server_client.dart';
 import 'sync_service.dart';
@@ -407,6 +408,9 @@ class AppState extends ChangeNotifier {
         ..clear()
         ..addAll((list('plant_deletes') ?? const []).whereType<String>());
       emp.load(p);
+      final pj = list('projects');
+      if (pj != null) projects = pj.whereType<Map>().map((e) => ProjectInfo.fromJson(e.cast<String, dynamic>())).toList();
+      projectsOwner = p.getString('projects_owner') ?? '';
       final pf = obj('prefs');
       if (pf != null) prefs = Prefs.fromJson(pf);
       final lc = p.getInt('lastCleaned');
@@ -514,10 +518,11 @@ class AppState extends ChangeNotifier {
   }
 
   void saveRecords() { _save('records', records.map((e) => e.toJson()).toList()); notifyListeners(); }
-  // Tabs keep fixed numbers: 0 Home, 1 Estimator, 2 Appliance, 3 Inverter, 4 Service.
+  // Tabs keep fixed numbers: 0 Home, 1 Estimator, 2 Appliance, 3 Inverter, 4 Service, 5 Project.
   // A customer never sees Estimator or Inverter. An employee sees all five, in bar order:
   // Home, Inverter, Estimator, Appliance, Service.
-  List<int> get visibleTabs => isEmployee ? const [0, 3, 1, 2, 4] : const [0, 2, 4];
+  // Tab 5 is the customer's Project status (an employee follows projects from the Leads page instead).
+  List<int> get visibleTabs => isEmployee ? const [0, 3, 1, 2, 4] : const [0, 5, 2, 4];
   void setTab(int i) {
     tab = visibleTabs.contains(i) ? i : 0;
     notifyListeners();
@@ -553,6 +558,7 @@ class AppState extends ChangeNotifier {
     // an employee signing in gets all the plants (managers: the shared ones) read at once
     refreshInverters(force: a.role == UserRole.employee);
     if (live && a.role == UserRole.employee) scheduleSync(seconds: 1);
+    if (live && a.role == UserRole.customer) unawaited(refreshProjects());
   }
 
   /// Signs out. In live mode the waiting changes are sent first (when the network allows), because
@@ -581,6 +587,11 @@ class AppState extends ChangeNotifier {
     _veeraChat = null;
     veeraAi = false;
     await VeeraChat.wipeSaved(_p); // the next person on this phone never sees this conversation
+    projects = [];
+    projectsOwner = '';
+    projectsError = '';
+    _p?.remove('projects');
+    _p?.remove('projects_owner');
     role = null;
     loginMobile = '';
     _serverAccount = null;
@@ -592,6 +603,45 @@ class AppState extends ChangeNotifier {
         await a.signOut();
       } catch (_) {}
     }
+    notifyListeners();
+  }
+
+  // ----- the customer's project status -----
+  /// The customer's own projects as the server last sent them. Kept on the phone, so the screen also opens offline.
+  List<ProjectInfo> projects = [];
+  /// Whose projects these are (10-digit mobile), so another customer on the same phone never sees them.
+  String projectsOwner = '';
+  bool projectsLoading = false;
+  String projectsError = '';
+  int projectsCheckedMs = 0;
+
+  /// The projects of the person signed in now (empty when the saved ones belong to someone else).
+  List<ProjectInfo> get myProjects => projectsOwner == loginMobile ? projects : const [];
+
+  Future<void> refreshProjects() async {
+    final srv = server;
+    if (!live || srv == null || role != UserRole.customer || projectsLoading) return;
+    projectsLoading = true;
+    projectsError = '';
+    notifyListeners();
+    try {
+      final list = await srv.myProjects();
+      projects = list;
+      projectsOwner = loginMobile;
+      projectsCheckedMs = DateTime.now().millisecondsSinceEpoch;
+      _save('projects', list.map((e) => e.toJson()).toList());
+      _p?.setString('projects_owner', loginMobile);
+    } on ServerException catch (e) {
+      if (e.notAllowed) {
+        projectsLoading = false;
+        await forceLogout(e.message);
+        return;
+      }
+      projectsError = e.message;
+    } catch (_) {
+      projectsError = 'Could not load your project status. Check your internet connection.';
+    }
+    projectsLoading = false;
     notifyListeners();
   }
 
@@ -764,6 +814,7 @@ class AppState extends ChangeNotifier {
       _readHierarchy(j['hierarchy']);
       veeraAi = j['veeraAi'] == true;
       notifyListeners();
+      if (role == UserRole.customer) unawaited(refreshProjects());
     } on ServerException catch (e) {
       if (e.notAllowed) await forceLogout(e.message);
       // offline or server down: the app keeps working from what is saved on the phone
