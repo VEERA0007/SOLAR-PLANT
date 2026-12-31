@@ -332,7 +332,13 @@ void main() {
     expect(_barText('Estimator'), findsNothing);
     expect(_barText('Project'), findsOneWidget);
     expect(_barText('Appliance Analysis'), findsOneWidget);
-    expect(t.getCenter(_barText('Appliance Analysis')).dx, closeTo(256, 1)); // third of four equal tabs
+    // four equal tabs, left to right: Home, Project, Appliance Analysis, Service
+    final xs = [for (final l in ['Home', 'Project', 'Appliance Analysis', 'Service']) t.getCenter(_barText(l)).dx];
+    for (var i = 1; i < xs.length; i++) {
+      expect(xs[i], greaterThan(xs[i - 1]));
+    }
+    expect(xs[1] - xs[0], closeTo(xs[2] - xs[1], 1));
+    expect(xs[2] - xs[1], closeTo(xs[3] - xs[2], 1));
     expect(_barText('Home'), findsOneWidget);
     expect(_barText('Service'), findsOneWidget);
     expect(_ring, findsNothing);
