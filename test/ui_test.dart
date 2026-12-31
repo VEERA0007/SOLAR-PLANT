@@ -622,7 +622,7 @@ void main() {
     expect(e.email, 'testing@gmail.com');
   });
 
-  testWidgets('customer sees Home, Appliance and Service only: no Estimator, no Inverter fleet', (t) async {
+  testWidgets('customer sees Home, Project, Appliance and Service only: no Estimator, no Inverter fleet', (t) async {
     SharedPreferences.setMockInitialValues({});
     final s = AppState();
     await t.runAsync(() => s.load());
@@ -632,7 +632,7 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(Harness(s));
     await t.pump(const Duration(seconds: 1));
-    expect(s.visibleTabs, [0, 2, 4]);
+    expect(s.visibleTabs, [0, 5, 2, 4]);
     expect(find.text('Estimator'), findsNothing);
     expect(find.text('Solar'), findsNothing); // the Solar Analysis tab is gone for good
     s.setTab(1);

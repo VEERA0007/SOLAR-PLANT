@@ -325,13 +325,14 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('customer bar has Home, Appliance Analysis and Service only, no ring', (t) async {
+  testWidgets('customer bar has Home, Project, Appliance Analysis and Service, no ring', (t) async {
     final s = await _signedIn(t, UserRole.customer);
-    expect(s.visibleTabs, [0, 2, 4]);
+    expect(s.visibleTabs, [0, 5, 2, 4]);
     expect(_barText('Inverter'), findsNothing);
     expect(_barText('Estimator'), findsNothing);
+    expect(_barText('Project'), findsOneWidget);
     expect(_barText('Appliance Analysis'), findsOneWidget);
-    expect(t.getCenter(_barText('Appliance Analysis')).dx, closeTo(206, 1));
+    expect(t.getCenter(_barText('Appliance Analysis')).dx, closeTo(256, 1)); // third of four equal tabs
     expect(_barText('Home'), findsOneWidget);
     expect(_barText('Service'), findsOneWidget);
     expect(_ring, findsNothing);

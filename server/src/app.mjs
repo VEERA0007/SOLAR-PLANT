@@ -12,6 +12,7 @@ import { isMonth } from './salary.mjs';
 import { newPlantId, plantForAdmin, plantForPhone, plantKey, sanitizePlant } from './plants.mjs';
 import { DOC_MIME, MAX_DOCS_PER_LEAD, MAX_FILES_PER_ITEM, PHASES, STATES, cleanFileName, cleanState, detectDocument, effectiveLists, sanitizeDocItems } from './docs.mjs';
 import { MAX_MESSAGE_CHARS, askClaude, cleanTurns, systemPromptFor, toolsFor } from './veera.mjs';
+import { projectsForCustomer } from './projects.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, '..', 'public');
@@ -324,6 +325,13 @@ export function createApp({ config, db, store, verifier, now = () => Date.now(),
       const body = await readJsonBody(req);
       const r = await syncOwn(db, user, body, now());
       return send(res, 200, { ok: true, ...r, office: officeForPhone(), docRev: db.dir.docRev || 0, ...plantsRevFor(user) });
+    }
+
+    if (method === 'GET' && p === '/api/my-project') {
+      const user = await authUser(req);
+      if (user.role !== 'customer') throw new HttpError(403, 'customers_only', 'Only customers have a project status.');
+      limit('project:' + user.mobile, 30, 60000);
+      return send(res, 200, { ok: true, projects: await projectsForCustomer(db, user.mobile) });
     }
 
     if (method === 'POST' && p === '/api/veera') {

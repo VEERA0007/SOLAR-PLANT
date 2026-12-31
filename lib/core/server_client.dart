@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'project.dart';
 
 /// What staff read when the company server cannot be reached. Plain words, no technical text.
 const String kServerAway = 'The company server is not answering right now. Please try again in a few minutes. Your work is safe on this phone and will go across by itself.';
@@ -110,6 +111,13 @@ class ServerClient {
   /// Pushes local changes and pulls everything changed since [since].
   Future<Map<String, dynamic>> sync({required int since, required Map<String, List<Map<String, dynamic>>> push}) async =>
       _json(await _call('POST', '/api/sync', body: {'since': since, 'push': push}, timeout: const Duration(seconds: 60)));
+
+  /// The signed-in customer's own project status (the leads that carry their mobile number).
+  Future<List<ProjectInfo>> myProjects() async {
+    final j = await _json(await _call('GET', '/api/my-project'));
+    final l = j['projects'];
+    return l is List ? l.whereType<Map>().map((e) => ProjectInfo.fromJson(e.cast<String, dynamic>())).where((p) => p.id.isNotEmpty).toList() : <ProjectInfo>[];
+  }
 
   Future<String> quoteNumber() async {
     final j = await _json(await _call('POST', '/api/quote-number', body: <String, dynamic>{}));
